@@ -1,0 +1,229 @@
+package com.example.ui.screens.bios
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.data.model.BiosScreen
+import com.example.data.model.UiDesignMode
+import com.example.ui.components.BiosCrtOverlay
+import com.example.ui.components.BiosDoubleDivider
+import com.example.ui.components.BiosFrameBox
+import com.example.ui.components.BiosFunctionKeyBar
+import com.example.ui.theme.AwardBiosColors
+import com.example.ui.theme.BiosTextStyles
+import com.example.ui.viewmodel.MaestroUiState
+import com.example.ui.viewmodel.MaestroViewModel
+
+@Composable
+fun AwardBiosRootShell(
+    state: MaestroUiState,
+    viewModel: MaestroViewModel,
+    snackbarHostState: SnackbarHostState,
+    onPickImageFile: () -> Unit
+) {
+    val canGoBack = state.activeBiosScreen != BiosScreen.MAIN_MENU || state.showBiosHelpDialog
+    BackHandler(enabled = canGoBack) {
+        viewModel.navigateBiosBack()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AwardBiosColors.VgaBlue)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Classic Award Modular BIOS Header Banner (respects status bar inset)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AwardBiosColors.VgaBlue)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 6.dp, bottom = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "CMOS Setup Utility - Rooting Maestro",
+                    style = BiosTextStyles.Header,
+                    color = AwardBiosColors.VgaWhite,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Award Modular BIOS v6.00PG  •  Systemless Ed.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaYellow,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            // Active BIOS screen viewport
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (state.activeBiosScreen) {
+                    BiosScreen.MAIN_MENU -> BiosMainMenuScreen(
+                        state = state,
+                        onSelectIndex = viewModel::selectBiosMainIndex,
+                        onNavigate = viewModel::navigateBios,
+                        onResetProgress = viewModel::resetProgress,
+                        onSwitchDesign = viewModel::setDesignMode
+                    )
+                    BiosScreen.FILE_FINDER -> BiosFileFinderScreen(
+                        state = state,
+                        onSelectEngine = viewModel::selectRootEngine,
+                        onPickImageFile = onPickImageFile,
+                        onCopyCommand = viewModel::copyCommand,
+                        onOpenUrl = viewModel::openExternalUrl
+                    )
+                    BiosScreen.DEVICE_INFO -> BiosDeviceInfoScreen(
+                        state = state,
+                        onRefresh = viewModel::refreshDeviceInfo
+                    )
+                    BiosScreen.GUIDE_LIST -> BiosGuideListScreen(
+                        state = state,
+                        onOpenStep = viewModel::openBiosStepDetail
+                    )
+                    BiosScreen.GUIDE_DETAIL -> BiosGuideDetailScreen(
+                        state = state,
+                        onToggleComplete = viewModel::toggleStepCompleted,
+                        onCopyCommand = viewModel::copyCommand,
+                        onNavigatePrevNext = viewModel::openBiosStepDetail
+                    )
+                    BiosScreen.COMMANDS -> BiosCommandsScreen(
+                        state = state,
+                        onSelectCategory = viewModel::setCommandCategory,
+                        onCopyCommand = viewModel::copyCommand
+                    )
+                    BiosScreen.PARTITION_MAP -> BiosPartitionMapScreen(state = state)
+                    BiosScreen.SAFETY -> BiosSafetyScreen(state = state)
+                    BiosScreen.TROUBLESHOOT -> BiosTroubleshootScreen(state = state)
+                }
+
+                // Authentic DOS-style Snackbar toast
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) { data ->
+                    Snackbar(
+                        containerColor = AwardBiosColors.VgaRedBar,
+                        contentColor = AwardBiosColors.VgaYellow,
+                        modifier = Modifier.border(1.dp, AwardBiosColors.VgaYellow)
+                    ) {
+                        Text(
+                            text = ">> ${data.visuals.message}",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaYellow
+                        )
+                    }
+                }
+            }
+
+            // Classic Function-Key Footer Bar (handles navigationBar inset cleanly)
+            BiosFunctionKeyBar(
+                canGoBack = canGoBack,
+                onBack = { viewModel.navigateBiosBack() },
+                onHelp = { viewModel.setBiosHelpVisible(!state.showBiosHelpDialog) },
+                onSwitchToMaterial = { viewModel.setDesignMode(UiDesignMode.MATERIAL3) },
+                onMoveUp = if (state.activeBiosScreen == BiosScreen.MAIN_MENU) {
+                    { viewModel.stepBiosSelection(-1) }
+                } else null,
+                onMoveDown = if (state.activeBiosScreen == BiosScreen.MAIN_MENU) {
+                    { viewModel.stepBiosSelection(1) }
+                } else null
+            )
+        }
+
+        // F1 General Help Dialog Box
+        if (state.showBiosHelpDialog) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AwardBiosColors.VgaBlack.copy(alpha = 0.55f))
+                    .clickable { viewModel.setBiosHelpVisible(false) }
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BiosFrameBox(
+                    title = "GENERAL HELP (F1)",
+                    borderColor = AwardBiosColors.VgaYellow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Welcome to Rooting Maestro in Award Modular BIOS Setup style.",
+                            style = BiosTextStyles.Body,
+                            color = AwardBiosColors.VgaWhite
+                        )
+                        BiosDoubleDivider(color = AwardBiosColors.VgaYellow)
+                        Text(
+                            text = "ESC   : Return to previous menu\n" +
+                                "▲▼    : Highlight main menu item\n" +
+                                "F1    : Toggle this General Help box\n" +
+                                "F10   : Switch UI to Material 3",
+                            style = BiosTextStyles.Command,
+                            color = AwardBiosColors.VgaCyan
+                        )
+                        Text(
+                            text = "NOTE: Educational guide & read-only inspector only. No files are flashed and root is never executed.",
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaLightGray
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .border(1.dp, AwardBiosColors.VgaYellow)
+                                .background(AwardBiosColors.VgaRedBar)
+                                .clickable { viewModel.setBiosHelpVisible(false) }
+                                .testTag("bios_close_help_button"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "[ OK / PRESS ESC ]",
+                                style = BiosTextStyles.Command.copy(fontWeight = FontWeight.Bold),
+                                color = AwardBiosColors.VgaYellow
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Subtle CRT Scanlines Overlay
+        if (state.biosScanlinesEnabled) {
+            BiosCrtOverlay()
+        }
+    }
+}

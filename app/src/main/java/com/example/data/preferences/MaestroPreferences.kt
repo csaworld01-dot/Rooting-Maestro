@@ -1,0 +1,85 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.MaterialDarkPref
+import com.example.data.model.RootEngine
+import com.example.data.model.UiDesignMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.maestroDataStore: DataStore<Preferences> by preferencesDataStore(name = "rooting_maestro_prefs")
+
+data class StoredSettings(
+    val designMode: UiDesignMode = UiDesignMode.MATERIAL3,
+    val darkPref: MaterialDarkPref = MaterialDarkPref.DARK,
+    val selectedEngine: RootEngine = RootEngine.MAGISK,
+    val completedStepIds: Set<String> = emptySet(),
+    val bookmarkedCommandIds: Set<String> = emptySet(),
+    val biosScanlinesEnabled: Boolean = true
+)
+
+class MaestroPreferences(private val context: Context) {
+
+    private object Keys {
+        val DESIGN_MODE = stringPreferencesKey("design_mode")
+        val DARK_PREF = stringPreferencesKey("material_dark_pref")
+        val ROOT_ENGINE = stringPreferencesKey("selected_root_engine")
+        val COMPLETED_STEPS = stringSetPreferencesKey("completed_step_ids")
+        val BOOKMARKED_CMDS = stringSetPreferencesKey("bookmarked_command_ids")
+        val BIOS_SCANLINES = booleanPreferencesKey("bios_scanlines_enabled")
+    }
+
+    val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
+        StoredSettings(
+            designMode = UiDesignMode.fromId(prefs[Keys.DESIGN_MODE]),
+            darkPref = MaterialDarkPref.fromId(prefs[Keys.DARK_PREF]),
+            selectedEngine = RootEngine.fromId(prefs[Keys.ROOT_ENGINE]),
+            completedStepIds = prefs[Keys.COMPLETED_STEPS] ?: emptySet(),
+            bookmarkedCommandIds = prefs[Keys.BOOKMARKED_CMDS] ?: emptySet(),
+            biosScanlinesEnabled = prefs[Keys.BIOS_SCANLINES] ?: true
+        )
+    }
+
+    suspend fun setDesignMode(mode: UiDesignMode) {
+        context.maestroDataStore.edit { it[Keys.DESIGN_MODE] = mode.id }
+    }
+
+    suspend fun setDarkPref(pref: MaterialDarkPref) {
+        context.maestroDataStore.edit { it[Keys.DARK_PREF] = pref.id }
+    }
+
+    suspend fun setRootEngine(engine: RootEngine) {
+        context.maestroDataStore.edit { it[Keys.ROOT_ENGINE] = engine.id }
+    }
+
+    suspend fun setBiosScanlines(enabled: Boolean) {
+        context.maestroDataStore.edit { it[Keys.BIOS_SCANLINES] = enabled }
+    }
+
+    suspend fun toggleStepCompleted(stepId: String) {
+        context.maestroDataStore.edit { prefs ->
+            val current = prefs[Keys.COMPLETED_STEPS] ?: emptySet()
+            prefs[Keys.COMPLETED_STEPS] = if (stepId in current) current - stepId else current + stepId
+        }
+    }
+
+    suspend fun toggleCommandBookmark(commandId: String) {
+        context.maestroDataStore.edit { prefs ->
+            val current = prefs[Keys.BOOKMARKED_CMDS] ?: emptySet()
+            prefs[Keys.BOOKMARKED_CMDS] = if (commandId in current) current - commandId else current + commandId
+        }
+    }
+
+    suspend fun resetProgress() {
+        context.maestroDataStore.edit { prefs ->
+            prefs[Keys.COMPLETED_STEPS] = emptySet()
+        }
+    }
+}

@@ -1,0 +1,251 @@
+package com.example.ui.screens.bios
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.data.model.BiosScreen
+import com.example.data.model.UiDesignMode
+import com.example.ui.components.BiosAsciiProgressBar
+import com.example.ui.components.BiosDoubleDivider
+import com.example.ui.components.BiosFrameBox
+import com.example.ui.components.BiosMenuItemRow
+import com.example.ui.theme.AwardBiosColors
+import com.example.ui.theme.BiosTextStyles
+import com.example.ui.viewmodel.MaestroUiState
+
+private data class BiosMenuEntry(
+    val index: Int,
+    val title: String,
+    val rightTag: String,
+    val helpText: String,
+    val testTag: String
+)
+
+@Composable
+fun BiosMainMenuScreen(
+    state: MaestroUiState,
+    onSelectIndex: (Int) -> Unit,
+    onNavigate: (BiosScreen) -> Unit,
+    onResetProgress: () -> Unit,
+    onSwitchDesign: (UiDesignMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val entries = listOf(
+        BiosMenuEntry(
+            index = 0,
+            title = "Life Saver File Finder",
+            rightTag = state.exactMatch?.exactTargetPartition?.uppercase() ?: "MATCH",
+            helpText = "Matches device model, codename, build ID & kernel KMI to the EXACT file to flash + Brick-Guard .img header verifier.",
+            testTag = "bios_menu_file_finder"
+        ),
+        BiosMenuEntry(
+            index = 1,
+            title = "Standard Readiness Info",
+            rightTag = state.deviceReport?.primaryAbi ?: "SCAN",
+            helpText = "Inspect read-only CPU ABI, Android API level, RAM, storage, kernel release, and recommended boot/init_boot target.",
+            testTag = "bios_menu_device"
+        ),
+        BiosMenuEntry(
+            index = 2,
+            title = "Systemless Root Guide",
+            rightTag = "${state.completedCount}/${state.totalStepsCount}",
+            helpText = "Complete 8-step Systemless Root setup procedure: backup, OEM unlock, image extraction, patching, flashing, and verification.",
+            testTag = "bios_menu_guide"
+        ),
+        BiosMenuEntry(
+            index = 3,
+            title = "ADB / Fastboot Commands",
+            rightTag = "${state.commands.size} CMD",
+            helpText = "Categorized shell command reference with instant clipboard copy for ADB, Fastboot, diagnostics, and rescue.",
+            testTag = "bios_menu_commands"
+        ),
+        BiosMenuEntry(
+            index = 4,
+            title = "Partition & Boot Map",
+            rightTag = "LAYERS",
+            helpText = "Review init_boot, boot, system, vendor, vbmeta, and userdata roles in a non-destructive systemless overlay.",
+            testTag = "bios_menu_partitions"
+        ),
+        BiosMenuEntry(
+            index = 5,
+            title = "Safety & Risk Warnings",
+            rightTag = "WARN!",
+            helpText = "Critical advisories: mandatory data wipe on unlock, Play Integrity impact, Knox e-fuse, and relock hazards.",
+            testTag = "bios_menu_safety"
+        ),
+        BiosMenuEntry(
+            index = 6,
+            title = "Bootloop Rescue FAQ",
+            rightTag = "FIXES",
+            helpText = "Step-by-step recovery routines for module bootloops, stuck splash logos, missing Fastboot drivers, and OTAs.",
+            testTag = "bios_menu_troubleshoot"
+        ),
+        BiosMenuEntry(
+            index = 7,
+            title = "Reset Setup Checklist",
+            rightTag = "[CLR]",
+            helpText = "Load default empty checklist state (clears all marked guide step completions without touching your device).",
+            testTag = "bios_menu_reset"
+        ),
+        BiosMenuEntry(
+            index = 8,
+            title = "UI Design: [AWARD BIOS]",
+            rightTag = "→ M3",
+            helpText = "Toggle Rooting Maestro immediately back to the modern Material 3 interface design.",
+            testTag = "bios_menu_switch_m3"
+        )
+    )
+
+    val activeHelp = entries.getOrNull(state.selectedBiosMainIndex)?.helpText ?: entries.first().helpText
+
+    val activateEntry: (BiosMenuEntry) -> Unit = { entry ->
+        onSelectIndex(entry.index)
+        when (entry.index) {
+            0 -> onNavigate(BiosScreen.FILE_FINDER)
+            1 -> onNavigate(BiosScreen.DEVICE_INFO)
+            2 -> onNavigate(BiosScreen.GUIDE_LIST)
+            3 -> onNavigate(BiosScreen.COMMANDS)
+            4 -> onNavigate(BiosScreen.PARTITION_MAP)
+            5 -> onNavigate(BiosScreen.SAFETY)
+            6 -> onNavigate(BiosScreen.TROUBLESHOOT)
+            7 -> onResetProgress()
+            8 -> onSwitchDesign(UiDesignMode.MATERIAL3)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        BiosFrameBox(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Use 2-column classic Award CMOS layout on wider screens, clean single-column on compact phones
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 560.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                entries.take(4).forEach { entry ->
+                                    BiosMenuItemRow(
+                                        label = entry.title,
+                                        rightTag = entry.rightTag,
+                                        selected = state.selectedBiosMainIndex == entry.index,
+                                        onClick = { activateEntry(entry) },
+                                        modifier = Modifier.testTag(entry.testTag)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                entries.drop(4).forEach { entry ->
+                                    BiosMenuItemRow(
+                                        label = entry.title,
+                                        rightTag = entry.rightTag,
+                                        selected = state.selectedBiosMainIndex == entry.index,
+                                        onClick = { activateEntry(entry) },
+                                        modifier = Modifier.testTag(entry.testTag)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            entries.take(4).forEach { entry ->
+                                BiosMenuItemRow(
+                                    label = entry.title,
+                                    rightTag = entry.rightTag,
+                                    selected = state.selectedBiosMainIndex == entry.index,
+                                    onClick = { activateEntry(entry) },
+                                    modifier = Modifier.testTag(entry.testTag)
+                                )
+                            }
+                            BiosDoubleDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            entries.drop(4).forEach { entry ->
+                                BiosMenuItemRow(
+                                    label = entry.title,
+                                    rightTag = entry.rightTag,
+                                    selected = state.selectedBiosMainIndex == entry.index,
+                                    onClick = { activateEntry(entry) },
+                                    modifier = Modifier.testTag(entry.testTag)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                BiosDoubleDivider()
+                Spacer(Modifier.height(6.dp))
+
+                // Classic progress readout bar inside main frame
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "SETUP STATUS:",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                    BiosAsciiProgressBar(progressPercent = state.progressPercent, segments = 10)
+                }
+
+                Spacer(Modifier.height(6.dp))
+                BiosDoubleDivider()
+                Spacer(Modifier.height(6.dp))
+
+                // Classic Bottom Item Help Box
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AwardBiosColors.VgaDarkBlue)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Item Help",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaWhite
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = activeHelp,
+                        style = BiosTextStyles.Body,
+                        color = AwardBiosColors.VgaCyan
+                    )
+                }
+            }
+        }
+
+        // Authentic bottom copyright line
+        Text(
+            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  EDUCATIONAL GUIDE ONLY",
+            style = BiosTextStyles.BodyCompact,
+            color = AwardBiosColors.VgaWhite,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+    }
+}

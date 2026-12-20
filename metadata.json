@@ -1,0 +1,6 @@
+{
+  "name": "Rooting Maestro",
+  "description": "An educational guide and device readiness inspector for Android Systemless Rooting featuring dual selectable themes: modern Material 3 and a classic Award Modular BIOS setup menu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
