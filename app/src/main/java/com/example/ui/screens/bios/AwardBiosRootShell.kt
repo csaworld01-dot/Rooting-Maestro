@@ -107,6 +107,7 @@ fun AwardBiosRootShell(
                         onToggleModuleDisabled = viewModel::toggleInstalledModuleDisabled,
                         onRunShellCommand = viewModel::runShellCommand,
                         onPowerAction = viewModel::executePowerAction,
+                        onUnroot = viewModel::requestUnroot,
                         onPickModuleZip = onPickModuleZip,
                         onInstallInspectedZip = viewModel::installInspectedModuleZip,
                         onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) }

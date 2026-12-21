@@ -340,6 +340,35 @@ fun BiosUnnecessaryLabScreen(
                         color = if (state.devFlagUnlocked) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
                     )
                 }
+
+                val entropyReadout = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<Double, String>?>(null) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .border(1.dp, AwardBiosColors.VgaCyan)
+                        .background(AwardBiosColors.VgaDarkBlue)
+                        .clickable {
+                            entropyReadout.value = com.example.ui.screens.material.measureCsprngEntropy()
+                        }
+                        .padding(horizontal = 8.dp)
+                        .testTag("bios_entropy_sample_button"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "[ SAMPLE CSPRNG ENTROPY 4KB ]",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = AwardBiosColors.VgaCyan
+                    )
+                }
+                entropyReadout.value?.let { (bits, nonce) ->
+                    Text(
+                        text = String.format(Locale.US, "ENTROPY: %.3f/8.000 b/B  NONCE: %s…", bits, nonce.take(12)),
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaGreen
+                    )
+                }
             }
         }
     }

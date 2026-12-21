@@ -97,6 +97,8 @@ data class MaestroUiState(
     val shellRunning: Boolean = false,
     val shellRunAsRoot: Boolean = true,
     val moduleZipState: ModuleZipState = ModuleZipState.Idle,
+    val unrootRunning: Boolean = false,
+    val unrootOutput: String? = null,
     // Web Module Store state
     val moduleStoreCategory: ModuleStoreCategory = ModuleStoreCategory.ALL,
     val moduleStoreSearchQuery: String = "",
@@ -579,6 +581,31 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 onFailure = { _events.emit(MaestroUiEvent.ShowMessage(it.message ?: "Power command failed")) }
             )
         }
+    }
+
+    fun requestUnroot() {
+        val access = _uiState.value.rootAccess
+        if (access.status != RootStatusLevel.GRANTED || _uiState.value.unrootRunning) return
+        _uiState.update { it.copy(unrootRunning = true, unrootOutput = null) }
+        viewModelScope.launch {
+            val res = rootShellManager.unrootDevice(access)
+            res.fold(
+                onSuccess = { output ->
+                    _uiState.update { it.copy(unrootRunning = false, unrootOutput = output) }
+                    _events.emit(MaestroUiEvent.ShowMessage("Unroot routine finished — review output below."))
+                    refreshInstalledModules()
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Unroot command failed."
+                    _uiState.update { it.copy(unrootRunning = false, unrootOutput = msg) }
+                    _events.emit(MaestroUiEvent.ShowMessage("Unroot exited with error."))
+                }
+            )
+        }
+    }
+
+    fun clearUnrootOutput() {
+        _uiState.update { it.copy(unrootOutput = null) }
     }
 
     fun inspectModuleZip(uri: Uri) {

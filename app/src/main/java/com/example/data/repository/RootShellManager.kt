@@ -296,6 +296,78 @@ class RootShellManager(private val context: Context) {
         }
 
     /**
+     * Attempts a real, provider-aware unroot cleanup when uid=0 is granted.
+     * Avoids blindly wiping /data/adb/magisk without stock boot restoration so devices
+     * are not left in a broken ramdisk state; runs real module removal / uninstall
+     * commands where supported and reports exact output and remaining manual steps.
+     */
+    suspend fun unrootDevice(rootState: RootAccessState): Result<String> = withContext(Dispatchers.IO) {
+        if (rootState.status != RootStatusLevel.GRANTED) {
+            return@withContext Result.failure(
+                IllegalStateException("Device is not rooted (uid=0 required).")
+            )
+        }
+        val su = rootState.suPathFound ?: "su"
+        val script = when (rootState.providerName) {
+            "Magisk" -> """
+                echo "=== Magisk Unroot Helper ==="
+                if command -v magisk >/dev/null 2>&1; then
+                  magisk --remove-modules 2>&1 || true
+                  echo "Modules queued/removed."
+                fi
+                if [ -d /data/magisk_backup_* ] 2>/dev/null || ls /data/magisk_backup_* >/dev/null 2>&1; then
+                  echo "Stock boot backup(s) detected:"
+                  ls -d /data/magisk_backup_* 2>/dev/null
+                else
+                  echo "No /data/magisk_backup_* directory found."
+                fi
+                echo "To finish removing the Magisk ramdisk patch safely, use Magisk app -> Uninstall Magisk -> Complete Uninstall, or flash stock boot.img/init_boot.img via Fastboot."
+            """.trimIndent()
+            "KernelSU" -> """
+                echo "=== KernelSU Unroot Helper ==="
+                if [ -x /data/adb/ksud ]; then
+                  /data/adb/ksud module list 2>&1 || true
+                  /data/adb/ksud uninstall 2>&1 || echo "ksud uninstall requires KernelSU manager or flashing stock boot.img/init_boot.img."
+                elif command -v ksud >/dev/null 2>&1; then
+                  ksud uninstall 2>&1 || echo "ksud uninstall requires KernelSU manager or flashing stock boot.img/init_boot.img."
+                else
+                  echo "ksud binary not found. Flash stock boot.img/init_boot.img via Fastboot to fully remove KernelSU."
+                fi
+            """.trimIndent()
+            "APatch" -> """
+                echo "=== APatch Unroot Helper ==="
+                if [ -x /data/adb/apd ]; then
+                  /data/adb/apd uninstall 2>&1 || echo "Flash stock boot.img via Fastboot or use APatch manager -> Uninstall to restore stock kernel."
+                elif command -v apd >/dev/null 2>&1; then
+                  apd uninstall 2>&1 || echo "Flash stock boot.img via Fastboot or use APatch manager -> Uninstall to restore stock kernel."
+                else
+                  echo "apd binary not found. Flash stock boot.img via Fastboot to fully remove APatch."
+                fi
+            """.trimIndent()
+            else -> """
+                echo "=== Generic su Unroot Check ==="
+                echo "Detected su: $su"
+                echo "Removing legacy writable su requires a matched stock system/boot image. Refusing destructive rm without backup."
+                ls -la "$su" 2>&1 || true
+            """.trimIndent()
+        }
+
+        val res = runCatching { execProcess(listOf(su, "-c", script), timeoutSec = 30L) }
+            .getOrElse { return@withContext Result.failure(it) }
+
+        val output = buildString {
+            if (res.stdout.isNotBlank()) appendLine(res.stdout.trim())
+            if (res.stderr.isNotBlank()) appendLine(res.stderr.trim())
+        }.trim().ifBlank { "Exit code ${res.exitCode}" }
+
+        if (res.exitCode == 0) {
+            Result.success(output)
+        } else {
+            Result.failure(IllegalStateException(output))
+        }
+    }
+
+    /**
      * Zero-permission SAF inspection of a downloaded Magisk/KernelSU/APatch module ZIP.
      * Computes real SHA-256 and parses real module.prop metadata if present.
      */

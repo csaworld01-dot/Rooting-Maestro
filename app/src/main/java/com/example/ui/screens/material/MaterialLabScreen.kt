@@ -504,6 +504,21 @@ fun MaterialLabScreen(
                 }
             }
 
+            // Lab 6: CSPRNG & Shannon Entropy Radar
+            item {
+                EntropyRadarLabCard(onCopyText = onCopyText)
+            }
+
+            // Lab 7: Live read-only getprop Radar
+            item {
+                LiveGetPropExplorerCard(onCopyText = onCopyText)
+            }
+
+            // Lab 8: JVM Heap & GC Pulse
+            item {
+                HeapTelemetryLabCard()
+            }
+
             item { Spacer(Modifier.height(14.dp)) }
         }
     }

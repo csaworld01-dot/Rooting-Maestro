@@ -256,6 +256,8 @@ fun MaterialMaestroApp(
                                 onToggleShellAsRoot = viewModel::setShellRunAsRoot,
                                 onClearShellHistory = viewModel::clearShellHistory,
                                 onPowerAction = viewModel::executePowerAction,
+                                onUnroot = viewModel::requestUnroot,
+                                onClearUnrootOutput = viewModel::clearUnrootOutput,
                                 onPickModuleZip = onPickModuleZip,
                                 onInstallInspectedZip = viewModel::installInspectedModuleZip,
                                 onClearZipState = viewModel::clearModuleZipState,

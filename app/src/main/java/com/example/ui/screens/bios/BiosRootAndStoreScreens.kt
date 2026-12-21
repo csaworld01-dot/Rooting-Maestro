@@ -49,6 +49,7 @@ fun BiosRootManagerScreen(
     onToggleModuleDisabled: (String, Boolean) -> Unit,
     onRunShellCommand: (String) -> Unit,
     onPowerAction: (PowerAction) -> Unit,
+    onUnroot: () -> Unit,
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
     onOpenStore: () -> Unit,
@@ -57,6 +58,7 @@ fun BiosRootManagerScreen(
     val access = state.rootAccess
     val isRooted = access.status == RootStatusLevel.GRANTED
     var shellCmd by rememberSaveable { mutableStateOf("id") }
+    var confirmUnroot by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -113,6 +115,58 @@ fun BiosRootManagerScreen(
                     onClick = onCheckRoot,
                     testTag = "bios_check_root_button"
                 )
+
+                if (isRooted) {
+                    if (!confirmUnroot) {
+                        BiosActionBar(
+                            label = if (state.unrootRunning) "[ UNROOTING... ]" else "[ UNROOT DEVICE ]",
+                            highlight = false,
+                            onClick = { if (!state.unrootRunning) confirmUnroot = true },
+                            testTag = "bios_unroot_button"
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, AwardBiosColors.VgaYellow)
+                                .background(AwardBiosColors.VgaRedBar)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "CONFIRM ${access.providerName.uppercase()} UNROOT CLEANUP?",
+                                style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                color = AwardBiosColors.VgaYellow
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                BiosActionBar(
+                                    label = "[ YES: UNROOT ]",
+                                    highlight = true,
+                                    onClick = {
+                                        confirmUnroot = false
+                                        onUnroot()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "bios_confirm_unroot_button"
+                                )
+                                BiosActionBar(
+                                    label = "[ CANCEL ]",
+                                    highlight = false,
+                                    onClick = { confirmUnroot = false },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                state.unrootOutput?.let { out ->
+                    Text(
+                        text = "UNROOT LOG: ${out.take(360)}",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaYellow
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     BiosActionBar(

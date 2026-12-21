@@ -93,6 +93,8 @@ fun MaterialRootManagerScreen(
     onToggleShellAsRoot: (Boolean) -> Unit,
     onClearShellHistory: () -> Unit,
     onPowerAction: (PowerAction) -> Unit,
+    onUnroot: () -> Unit,
+    onClearUnrootOutput: () -> Unit,
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
     onClearZipState: () -> Unit,
@@ -102,10 +104,51 @@ fun MaterialRootManagerScreen(
 ) {
     var sectionIndex by rememberSaveable { mutableIntStateOf(0) }
     var pendingPowerAction by remember { mutableStateOf<PowerAction?>(null) }
+    var showUnrootConfirm by remember { mutableStateOf(false) }
     var shellInput by rememberSaveable { mutableStateOf("") }
 
     val sections = listOf("Status", "Modules", "Shell")
     val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
+
+    if (showUnrootConfirm && isRooted) {
+        AlertDialog(
+            onDismissRequest = { showUnrootConfirm = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Unroot Device?") },
+            text = {
+                Text(
+                    "This runs the ${state.rootAccess.providerName} unroot cleanup helper as root (removing modules where supported and checking for stock boot backups). " +
+                        "You may still need to flash stock boot.img/init_boot.img or finish uninstall inside the ${state.rootAccess.providerName} app to completely remove kernel/ramdisk patches."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showUnrootConfirm = false
+                        onUnroot()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_unroot_button")
+                ) {
+                    Text("Unroot Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnrootConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     if (pendingPowerAction != null) {
         val action = pendingPowerAction!!
@@ -166,7 +209,9 @@ fun MaterialRootManagerScreen(
                     item {
                         RootStatusCard(
                             state = state,
-                            onCheckRoot = onCheckRoot
+                            onCheckRoot = onCheckRoot,
+                            onRequestUnroot = { showUnrootConfirm = true },
+                            onClearUnrootOutput = onClearUnrootOutput
                         )
                     }
                     item {
@@ -344,7 +389,9 @@ fun MaterialRootManagerScreen(
 @Composable
 private fun RootStatusCard(
     state: MaestroUiState,
-    onCheckRoot: () -> Unit
+    onCheckRoot: () -> Unit,
+    onRequestUnroot: () -> Unit,
+    onClearUnrootOutput: () -> Unit
 ) {
     val access = state.rootAccess
     val (accent, badgeLabel, icon) = when (access.status) {
@@ -466,6 +513,71 @@ private fun RootStatusCard(
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(if (access.status == RootStatusLevel.GRANTED) "Re-verify Root Access" else "Check / Request Root Access")
+                }
+            }
+
+            if (access.status == RootStatusLevel.GRANTED) {
+                OutlinedButton(
+                    onClick = onRequestUnroot,
+                    enabled = !state.unrootRunning,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("unroot_device_button")
+                ) {
+                    if (state.unrootRunning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Running Unroot Helper...")
+                    } else {
+                        Icon(Icons.Filled.GppBad, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Unroot Device")
+                    }
+                }
+            }
+
+            state.unrootOutput?.let { out ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("unroot_output_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Unroot Log",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            IconButton(onClick = onClearUnrootOutput) {
+                                Icon(Icons.Filled.Close, contentDescription = "Dismiss unroot log", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Text(
+                            text = out,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
