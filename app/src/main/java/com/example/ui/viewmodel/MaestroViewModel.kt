@@ -4,25 +4,46 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.BiosPaletteMode
 import com.example.data.model.BiosScreen
 import com.example.data.model.CommandCategory
 import com.example.data.model.CommandSnippet
+import com.example.data.model.CpuBenchResult
 import com.example.data.model.DeviceReadinessReport
 import com.example.data.model.ExactFlashMatch
 import com.example.data.model.GuideStep
 import com.example.data.model.ImageAnalysisState
+import com.example.data.model.InstalledModule
+import com.example.data.model.LifeSaverSection
+import com.example.data.model.LineageWebLookupResult
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.MaterialTab
+import com.example.data.model.ModuleStoreCategory
+import com.example.data.model.ModuleStoreLoadState
+import com.example.data.model.ModuleZipState
 import com.example.data.model.PartitionInfo
+import com.example.data.model.PowerAction
+import com.example.data.model.RootAccessState
 import com.example.data.model.RootEngine
+import com.example.data.model.RootStatusLevel
+import com.example.data.model.RootWebLookupResult
 import com.example.data.model.SafetyNotice
+import com.example.data.model.ShellHistoryEntry
+import com.example.data.model.StoreModuleItem
 import com.example.data.model.TroubleshootingItem
+import com.example.data.model.TwrpWebLookupResult
 import com.example.data.model.UiDesignMode
+import com.example.data.model.WebLookupState
 import com.example.data.preferences.MaestroPreferences
 import com.example.data.repository.BootImageAnalyzer
 import com.example.data.repository.DeviceInfoProvider
 import com.example.data.repository.ExactFileMatcher
 import com.example.data.repository.GuideContentRepository
+import com.example.data.repository.LineageLookupService
+import com.example.data.repository.ModuleStoreService
+import com.example.data.repository.RootShellManager
+import com.example.data.repository.WebLookupService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,11 +52,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 data class MaestroUiState(
     val designMode: UiDesignMode = UiDesignMode.MATERIAL3,
     val darkPref: MaterialDarkPref = MaterialDarkPref.DARK,
     val selectedEngine: RootEngine = RootEngine.MAGISK,
+    val biosPaletteMode: BiosPaletteMode = BiosPaletteMode.CLASSIC_BLUE,
     val biosScanlinesEnabled: Boolean = true,
     val activeMaterialTab: MaterialTab = MaterialTab.HOME,
     val expandedStepId: String? = "step_backup",
@@ -55,8 +79,28 @@ data class MaestroUiState(
     val troubleshootingItems: List<TroubleshootingItem> = GuideContentRepository.troubleshootingItems,
     val deviceReport: DeviceReadinessReport? = null,
     val exactMatch: ExactFlashMatch? = null,
+    val lifeSaverSection: LifeSaverSection = LifeSaverSection.MENU,
+    val lineageWebLookup: WebLookupState<LineageWebLookupResult> = WebLookupState.Idle,
+    val rootWebLookup: WebLookupState<RootWebLookupResult> = WebLookupState.Idle,
+    val twrpWebLookup: WebLookupState<TwrpWebLookupResult> = WebLookupState.Idle,
     val imageAnalysisState: ImageAnalysisState = ImageAnalysisState.Idle,
-    val statusBannerText: String? = null
+    val benchRunning: Boolean = false,
+    val benchResult: CpuBenchResult? = null,
+    val devFlagUnlocked: Boolean = false,
+    val statusBannerText: String? = null,
+    // Root Manager state
+    val rootAccess: RootAccessState = RootAccessState(),
+    val installedModules: List<InstalledModule> = emptyList(),
+    val modulesLoading: Boolean = false,
+    val modulesError: String? = null,
+    val shellHistory: List<ShellHistoryEntry> = emptyList(),
+    val shellRunning: Boolean = false,
+    val shellRunAsRoot: Boolean = true,
+    val moduleZipState: ModuleZipState = ModuleZipState.Idle,
+    // Web Module Store state
+    val moduleStoreCategory: ModuleStoreCategory = ModuleStoreCategory.ALL,
+    val moduleStoreSearchQuery: String = "",
+    val moduleStoreState: ModuleStoreLoadState = ModuleStoreLoadState.Idle
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -75,6 +119,7 @@ sealed interface MaestroUiEvent {
     data class CopyCommand(val command: String, val label: String) : MaestroUiEvent
     data class ShowMessage(val message: String) : MaestroUiEvent
     data class OpenUrl(val url: String) : MaestroUiEvent
+    data class DownloadFile(val url: String, val fileName: String, val title: String) : MaestroUiEvent
 }
 
 class MaestroViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,6 +127,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private val preferences = MaestroPreferences(application.applicationContext)
     private val deviceInfoProvider = DeviceInfoProvider(application.applicationContext)
     private val bootImageAnalyzer = BootImageAnalyzer(application.applicationContext)
+    private val rootShellManager = RootShellManager(application.applicationContext)
 
     private val initialReport = deviceInfoProvider.inspectDevice()
     private val _uiState = MutableStateFlow(
@@ -104,6 +150,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         designMode = stored.designMode,
                         darkPref = stored.darkPref,
                         selectedEngine = stored.selectedEngine,
+                        biosPaletteMode = stored.biosPaletteMode,
                         exactMatch = report?.let { ExactFileMatcher.match(it, stored.selectedEngine) },
                         completedStepIds = stored.completedStepIds,
                         bookmarkedCommandIds = stored.bookmarkedCommandIds,
@@ -141,6 +188,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectMaterialTab(tab: MaterialTab) {
         _uiState.update { it.copy(activeMaterialTab = tab) }
+        if (tab == MaterialTab.MODULES && _uiState.value.moduleStoreState is ModuleStoreLoadState.Idle) {
+            loadModuleStore()
+        } else if (tab == MaterialTab.ROOT && _uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
+            checkRootAccess()
+        }
     }
 
     fun openGuideStepInMaterial(stepId: String) {
@@ -205,9 +257,101 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     fun selectRootEngine(engine: RootEngine) {
         _uiState.update { state ->
             val updatedMatch = state.deviceReport?.let { ExactFileMatcher.match(it, engine) }
-            state.copy(selectedEngine = engine, exactMatch = updatedMatch)
+            state.copy(
+                selectedEngine = engine,
+                exactMatch = updatedMatch,
+                rootWebLookup = WebLookupState.Idle
+            )
         }
         viewModelScope.launch { preferences.setRootEngine(engine) }
+    }
+
+    fun selectLifeSaverSection(section: LifeSaverSection) {
+        _uiState.update { it.copy(lifeSaverSection = section) }
+        when (section) {
+            LifeSaverSection.LINEAGE_FINDER -> if (_uiState.value.lineageWebLookup is WebLookupState.Idle) {
+                runLineageWebLookup()
+            }
+            LifeSaverSection.TWRP_FINDER -> if (_uiState.value.twrpWebLookup is WebLookupState.Idle) {
+                runTwrpWebLookup()
+            }
+            LifeSaverSection.MENU -> Unit
+        }
+    }
+
+    fun openLifeSaverInMaterial(section: LifeSaverSection = LifeSaverSection.MENU) {
+        _uiState.update { it.copy(activeMaterialTab = MaterialTab.FINDER) }
+        selectLifeSaverSection(section)
+    }
+
+    fun runLineageWebLookup() {
+        val report = _uiState.value.deviceReport ?: return
+        _uiState.update { it.copy(lineageWebLookup = WebLookupState.Loading) }
+        viewModelScope.launch {
+            val result = LineageLookupService.searchLineageOnWeb(report)
+            _uiState.update { it.copy(lineageWebLookup = WebLookupState.Ready(result)) }
+        }
+    }
+
+    fun runRootWebLookup() {
+        val state = _uiState.value
+        val report = state.deviceReport ?: return
+        val match = state.exactMatch ?: return
+        val engine = state.selectedEngine
+        _uiState.update { it.copy(rootWebLookup = WebLookupState.Loading) }
+        viewModelScope.launch {
+            val result = WebLookupService.searchRootFileOnWeb(report, match, engine)
+            _uiState.update { it.copy(rootWebLookup = WebLookupState.Ready(result)) }
+        }
+    }
+
+    fun runTwrpWebLookup() {
+        val report = _uiState.value.deviceReport ?: return
+        _uiState.update { it.copy(twrpWebLookup = WebLookupState.Loading) }
+        viewModelScope.launch {
+            val result = WebLookupService.searchTwrpOnWeb(report)
+            _uiState.update { it.copy(twrpWebLookup = WebLookupState.Ready(result)) }
+        }
+    }
+
+    fun setBiosPaletteMode(mode: BiosPaletteMode) {
+        _uiState.update { it.copy(biosPaletteMode = mode) }
+        viewModelScope.launch { preferences.setBiosPaletteMode(mode) }
+    }
+
+    fun unlockDevFlag() {
+        if (!_uiState.value.devFlagUnlocked) {
+            _uiState.update { it.copy(devFlagUnlocked = true) }
+            viewModelScope.launch {
+                _events.emit(MaestroUiEvent.ShowMessage("SECRET LAB FLAG: MAESTRO_DEV=1"))
+            }
+        }
+    }
+
+    fun runCpuHashBench() {
+        if (_uiState.value.benchRunning) return
+        _uiState.update { it.copy(benchRunning = true) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                val seed = "RootingMaestro-Lab-Bench".toByteArray()
+                val start = System.nanoTime()
+                var count = 0
+                var buf = seed
+                while ((System.nanoTime() - start) < 180_000_000L && count < 120_000) {
+                    buf = digest.digest(buf)
+                    count++
+                }
+                val elapsedMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                CpuBenchResult(
+                    durationMs = elapsedMs,
+                    hashesComputed = count,
+                    hashesPerSec = (count * 1000L) / elapsedMs,
+                    availableCores = Runtime.getRuntime().availableProcessors()
+                )
+            }
+            _uiState.update { it.copy(benchRunning = false, benchResult = result) }
+        }
     }
 
     fun inspectBootImage(uri: Uri) {
@@ -263,10 +407,19 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     // --- Award BIOS navigation ---
     fun navigateBios(screen: BiosScreen) {
         _uiState.update { it.copy(activeBiosScreen = screen, showBiosHelpDialog = false) }
+        if (screen == BiosScreen.FILE_FINDER && _uiState.value.lineageWebLookup is WebLookupState.Idle) {
+            runLineageWebLookup()
+        } else if (screen == BiosScreen.TWRP_FINDER && _uiState.value.twrpWebLookup is WebLookupState.Idle) {
+            runTwrpWebLookup()
+        } else if (screen == BiosScreen.MODULE_STORE && _uiState.value.moduleStoreState is ModuleStoreLoadState.Idle) {
+            loadModuleStore()
+        } else if (screen == BiosScreen.ROOT_MANAGER && _uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
+            checkRootAccess()
+        }
     }
 
     fun selectBiosMainIndex(index: Int) {
-        _uiState.update { it.copy(selectedBiosMainIndex = index.coerceIn(0, 8)) }
+        _uiState.update { it.copy(selectedBiosMainIndex = index.coerceIn(0, 11)) }
     }
 
     fun openBiosStepDetail(stepId: String) {
@@ -286,6 +439,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         return when (state.activeBiosScreen) {
             BiosScreen.MAIN_MENU -> false
+            BiosScreen.FILE_FINDER, BiosScreen.TWRP_FINDER -> {
+                _uiState.update { it.copy(activeBiosScreen = BiosScreen.LIFE_SAVER_MENU) }
+                true
+            }
             BiosScreen.GUIDE_DETAIL -> {
                 _uiState.update { it.copy(activeBiosScreen = BiosScreen.GUIDE_LIST) }
                 true
@@ -303,7 +460,224 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     fun stepBiosSelection(delta: Int) {
         val current = _uiState.value.selectedBiosMainIndex
-        val next = (current + delta + 9) % 9
+        val next = (current + delta + 12) % 12
         _uiState.update { it.copy(selectedBiosMainIndex = next) }
+    }
+
+    // --- Real Root Manager ---
+    fun checkRootAccess() {
+        _uiState.update {
+            it.copy(rootAccess = it.rootAccess.copy(status = RootStatusLevel.CHECKING))
+        }
+        viewModelScope.launch {
+            val fresh = rootShellManager.checkRootAccess()
+            _uiState.update {
+                it.copy(
+                    rootAccess = fresh,
+                    shellRunAsRoot = fresh.status == RootStatusLevel.GRANTED
+                )
+            }
+            if (fresh.status == RootStatusLevel.GRANTED) {
+                refreshInstalledModules()
+            } else {
+                _uiState.update { it.copy(installedModules = emptyList(), modulesError = null) }
+            }
+        }
+    }
+
+    fun refreshInstalledModules() {
+        val access = _uiState.value.rootAccess
+        if (access.status != RootStatusLevel.GRANTED) return
+        _uiState.update { it.copy(modulesLoading = true, modulesError = null) }
+        viewModelScope.launch {
+            val result = rootShellManager.loadInstalledModules(access.suPathFound)
+            result.fold(
+                onSuccess = { list ->
+                    _uiState.update { it.copy(installedModules = list, modulesLoading = false) }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            modulesLoading = false,
+                            modulesError = err.message ?: "Failed to read /data/adb/modules"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun toggleInstalledModuleDisabled(moduleId: String, disable: Boolean) {
+        val su = _uiState.value.rootAccess.suPathFound
+        viewModelScope.launch {
+            val result = rootShellManager.toggleModuleDisabled(su, moduleId, disable)
+            result.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    refreshInstalledModules()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Failed to update module"))
+                }
+            )
+        }
+    }
+
+    fun toggleInstalledModuleRemoval(moduleId: String, markRemove: Boolean) {
+        val su = _uiState.value.rootAccess.suPathFound
+        viewModelScope.launch {
+            val result = rootShellManager.toggleModuleRemoval(su, moduleId, markRemove)
+            result.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    refreshInstalledModules()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Failed to update module"))
+                }
+            )
+        }
+    }
+
+    fun setShellRunAsRoot(asRoot: Boolean) {
+        _uiState.update { it.copy(shellRunAsRoot = asRoot) }
+    }
+
+    fun runShellCommand(command: String) {
+        val trimmed = command.trim()
+        if (trimmed.isEmpty() || _uiState.value.shellRunning) return
+        val access = _uiState.value.rootAccess
+        val useRoot = _uiState.value.shellRunAsRoot && access.status == RootStatusLevel.GRANTED
+        _uiState.update { it.copy(shellRunning = true) }
+        viewModelScope.launch {
+            val entry = rootShellManager.executeCommand(trimmed, useRoot, access.suPathFound)
+            _uiState.update { state ->
+                state.copy(
+                    shellRunning = false,
+                    shellHistory = (listOf(entry) + state.shellHistory).take(25)
+                )
+            }
+        }
+    }
+
+    fun clearShellHistory() {
+        _uiState.update { it.copy(shellHistory = emptyList()) }
+    }
+
+    fun executePowerAction(action: PowerAction) {
+        val access = _uiState.value.rootAccess
+        if (access.status != RootStatusLevel.GRANTED) {
+            viewModelScope.launch {
+                _events.emit(MaestroUiEvent.ShowMessage("Root access required for ${action.label}."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            val res = rootShellManager.executePowerAction(action, access.suPathFound)
+            res.fold(
+                onSuccess = { _events.emit(MaestroUiEvent.ShowMessage(it)) },
+                onFailure = { _events.emit(MaestroUiEvent.ShowMessage(it.message ?: "Power command failed")) }
+            )
+        }
+    }
+
+    fun inspectModuleZip(uri: Uri) {
+        _uiState.update { it.copy(moduleZipState = ModuleZipState.Inspecting) }
+        viewModelScope.launch {
+            val res = rootShellManager.inspectModuleZip(uri)
+            res.fold(
+                onSuccess = { info ->
+                    _uiState.update { it.copy(moduleZipState = ModuleZipState.Inspected(info)) }
+                    _events.emit(MaestroUiEvent.ShowMessage("Loaded ${info.moduleName ?: info.fileName}"))
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Unable to inspect selected ZIP."
+                    _uiState.update { it.copy(moduleZipState = ModuleZipState.Error(msg)) }
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                }
+            )
+        }
+    }
+
+    fun installInspectedModuleZip() {
+        val current = _uiState.value.moduleZipState
+        val info = when (current) {
+            is ModuleZipState.Inspected -> current.info
+            is ModuleZipState.InstallFinished -> current.info
+            else -> return
+        }
+        val access = _uiState.value.rootAccess
+        _uiState.update { it.copy(moduleZipState = ModuleZipState.Installing(info)) }
+        viewModelScope.launch {
+            val (code, output) = rootShellManager.installModuleZip(info, access)
+            _uiState.update {
+                it.copy(moduleZipState = ModuleZipState.InstallFinished(info, code, output))
+            }
+            if (code == 0) {
+                _events.emit(MaestroUiEvent.ShowMessage("Module installed! Reboot to activate."))
+                refreshInstalledModules()
+            } else {
+                _events.emit(MaestroUiEvent.ShowMessage("Install exited with code $code"))
+            }
+        }
+    }
+
+    fun clearModuleZipState() {
+        _uiState.update { it.copy(moduleZipState = ModuleZipState.Idle) }
+    }
+
+    // --- Live Web Module Store ---
+    fun selectModuleCategory(category: ModuleStoreCategory) {
+        _uiState.update { it.copy(moduleStoreCategory = category) }
+        loadModuleStore(category = category, query = _uiState.value.moduleStoreSearchQuery)
+    }
+
+    fun setModuleSearchQuery(query: String) {
+        _uiState.update { it.copy(moduleStoreSearchQuery = query) }
+    }
+
+    fun loadModuleStore(
+        category: ModuleStoreCategory = _uiState.value.moduleStoreCategory,
+        query: String = _uiState.value.moduleStoreSearchQuery,
+        forceRefresh: Boolean = false
+    ) {
+        _uiState.update { it.copy(moduleStoreState = ModuleStoreLoadState.Loading) }
+        viewModelScope.launch {
+            val res = ModuleStoreService.fetchModules(category, query, forceRefresh)
+            res.fold(
+                onSuccess = { (items, summary) ->
+                    _uiState.update {
+                        it.copy(
+                            moduleStoreState = ModuleStoreLoadState.Ready(
+                                items = items,
+                                sourceSummary = summary,
+                                checkedAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            moduleStoreState = ModuleStoreLoadState.Error(
+                                err.message ?: "Could not reach GitHub API."
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun downloadModuleZip(module: StoreModuleItem) {
+        val url = module.directDownloadUrl ?: module.releasePageUrl
+        if (module.directDownloadUrl != null) {
+            val safeName = module.assetName?.takeIf { it.isNotBlank() } ?: "${module.name}-${module.latestVersion}.zip"
+            viewModelScope.launch {
+                _events.emit(MaestroUiEvent.DownloadFile(url, safeName, "${module.name} ${module.latestVersion}"))
+            }
+        } else {
+            openExternalUrl(url)
+        }
     }
 }

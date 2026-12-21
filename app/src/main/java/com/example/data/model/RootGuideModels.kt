@@ -230,22 +230,245 @@ sealed interface ImageAnalysisState {
     data class Error(val message: String) : ImageAnalysisState
 }
 
+enum class LifeSaverSection(val label: String) {
+    MENU("Menu"),
+    LINEAGE_FINDER("LineageOS"),
+    TWRP_FINDER("TWRP")
+}
+
+data class LineageBuildInfo(
+    val version: String,
+    val buildType: String,
+    val date: String,
+    val fileName: String,
+    val downloadUrl: String,
+    val sizeBytes: Long,
+    val sha256: String?,
+    val recoveryFileName: String?,
+    val recoveryUrl: String?
+)
+
+data class LineageWebLookupResult(
+    val checkedAtMs: Long,
+    val codename: String,
+    val deviceSummary: String,
+    val androidVersion: String,
+    val officialFound: Boolean,
+    val recommendedVersion: String,
+    val recommendedAndroidVersion: String,
+    val recommendedFileName: String,
+    val recommendedRecoveryImage: String,
+    val downloadPageUrl: String,
+    val wikiPageUrl: String,
+    val builds: List<LineageBuildInfo>,
+    val recoveryFlashCommand: String,
+    val sideloadCommand: String,
+    val statusSummary: String,
+    val notes: List<String>,
+    val searchLinks: List<OfficialSourceLink>
+)
+
+data class RootWebLookupResult(
+    val checkedAtMs: Long,
+    val engine: RootEngine,
+    val latestEngineVersion: String?,
+    val latestEngineAssetName: String?,
+    val latestEngineReleaseUrl: String,
+    val latestEngineDownloadUrl: String?,
+    val exactPixelBuildFound: Boolean?,
+    val statusSummary: String,
+    val isOfflineFallback: Boolean,
+    val webSearchLinks: List<OfficialSourceLink>
+)
+
+data class TwrpBuildInfo(
+    val fileName: String,
+    val pageUrl: String,
+    val directHint: String
+)
+
+data class TwrpWebLookupResult(
+    val checkedAtMs: Long,
+    val codename: String,
+    val deviceSummary: String,
+    val androidVersion: String,
+    val officialFound: Boolean,
+    val deviceIndexUrl: String,
+    val builds: List<TwrpBuildInfo>,
+    val recommendedFileName: String,
+    val flashMethod: String,
+    val installCommand: String,
+    val altCommand: String,
+    val statusSummary: String,
+    val notes: List<String>,
+    val searchLinks: List<OfficialSourceLink>
+)
+
+sealed interface WebLookupState<out T> {
+    data object Idle : WebLookupState<Nothing>
+    data object Loading : WebLookupState<Nothing>
+    data class Ready<T>(val data: T) : WebLookupState<T>
+}
+
+enum class BiosPaletteMode(val id: String, val label: String) {
+    CLASSIC_BLUE("classic_blue", "VGA Blue"),
+    PHOSPHOR_GREEN("phosphor_green", "IBM Green"),
+    AMBER_CRT("amber_crt", "Amber CRT");
+
+    companion object {
+        fun fromId(id: String?): BiosPaletteMode =
+            entries.firstOrNull { it.id == id } ?: CLASSIC_BLUE
+    }
+}
+
+data class CpuBenchResult(
+    val durationMs: Long,
+    val hashesComputed: Int,
+    val hashesPerSec: Long,
+    val availableCores: Int
+)
+
 enum class MaterialTab(val label: String) {
     HOME("Home"),
+    ROOT("Root"),
+    MODULES("Store"),
     FINDER("Finder"),
     GUIDE("Guide"),
-    COMMANDS("Cmds"),
+    LAB("Lab"),
     HELP("Help")
 }
 
 enum class BiosScreen {
     MAIN_MENU,
+    ROOT_MANAGER,
+    MODULE_STORE,
+    LIFE_SAVER_MENU,
     FILE_FINDER,
+    TWRP_FINDER,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,
     COMMANDS,
     PARTITION_MAP,
     SAFETY,
-    TROUBLESHOOT
+    TROUBLESHOOT,
+    UNNECESSARY_LAB
 }
+
+// --- Real Root Manager & Local Module ZIP Inspector ---
+
+enum class RootStatusLevel {
+    UNKNOWN,
+    CHECKING,
+    GRANTED,
+    DENIED_OR_UNAVAILABLE,
+    NOT_ROOTED
+}
+
+data class RootAccessState(
+    val status: RootStatusLevel = RootStatusLevel.UNKNOWN,
+    val suPathFound: String? = null,
+    val providerName: String = "None detected",
+    val providerVersion: String? = null,
+    val uidLine: String = "",
+    val selinuxMode: String = "Unknown",
+    val installerBinary: String? = null,
+    val checkedPaths: List<String> = emptyList(),
+    val diagnosticMessage: String = "Tap \"Check Root\" to probe su binaries and request superuser status.",
+    val lastCheckedMs: Long = 0L
+)
+
+data class InstalledModule(
+    val id: String,
+    val name: String,
+    val version: String,
+    val versionCode: String,
+    val author: String,
+    val description: String,
+    val isDisabled: Boolean,
+    val isMarkedForRemoval: Boolean,
+    val hasUpdate: Boolean
+)
+
+data class ShellHistoryEntry(
+    val id: Long,
+    val command: String,
+    val asRoot: Boolean,
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+    val durationMs: Long
+)
+
+data class ModuleZipInspection(
+    val fileName: String,
+    val fileSizeBytes: Long,
+    val sha256Hex: String,
+    val moduleId: String?,
+    val moduleName: String?,
+    val moduleVersion: String?,
+    val moduleAuthor: String?,
+    val moduleDescription: String?,
+    val hasModuleProp: Boolean,
+    val hasCustomizeScript: Boolean,
+    val entryCount: Int,
+    val uriString: String
+)
+
+sealed interface ModuleZipState {
+    data object Idle : ModuleZipState
+    data object Inspecting : ModuleZipState
+    data class Inspected(val info: ModuleZipInspection) : ModuleZipState
+    data class Installing(val info: ModuleZipInspection) : ModuleZipState
+    data class InstallFinished(
+        val info: ModuleZipInspection,
+        val exitCode: Int,
+        val output: String
+    ) : ModuleZipState
+    data class Error(val message: String) : ModuleZipState
+}
+
+enum class PowerAction(val label: String, val command: String, val warning: String) {
+    REBOOT("Reboot System", "reboot", "Performs a normal device reboot."),
+    RECOVERY("Reboot Recovery", "reboot recovery", "Reboots directly into recovery (TWRP / Lineage / stock)."),
+    BOOTLOADER("Reboot Bootloader", "reboot bootloader", "Reboots into Fastboot / Bootloader mode.")
+}
+
+// --- Live Web Module Store ---
+
+enum class ModuleStoreCategory(val label: String, val queryTerm: String) {
+    ALL("All", "magisk module"),
+    SYSTEM("System", "magisk module systemless"),
+    ZYGISK("Zygisk", "zygisk module"),
+    ADBLOCK("Adblock", "magisk hosts adblock"),
+    AUDIO("Audio", "magisk audio mod"),
+    PRIVACY("Privacy", "magisk play integrity shamiko")
+}
+
+data class StoreModuleItem(
+    val repoFullName: String,
+    val name: String,
+    val author: String,
+    val description: String,
+    val stars: Int,
+    val latestVersion: String,
+    val assetName: String?,
+    val directDownloadUrl: String?,
+    val assetSizeBytes: Long,
+    val releasePageUrl: String,
+    val repoUrl: String,
+    val updatedDate: String,
+    val isFeatured: Boolean = false
+)
+
+sealed interface ModuleStoreLoadState {
+    data object Idle : ModuleStoreLoadState
+    data object Loading : ModuleStoreLoadState
+    data class Ready(
+        val items: List<StoreModuleItem>,
+        val sourceSummary: String,
+        val checkedAtMs: Long
+    ) : ModuleStoreLoadState
+    data class Error(val message: String) : ModuleStoreLoadState
+}
+

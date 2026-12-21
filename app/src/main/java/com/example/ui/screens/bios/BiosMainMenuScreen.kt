@@ -48,62 +48,88 @@ fun BiosMainMenuScreen(
     val entries = listOf(
         BiosMenuEntry(
             index = 0,
-            title = "Life Saver File Finder",
-            rightTag = state.exactMatch?.exactTargetPartition?.uppercase() ?: "MATCH",
-            helpText = "Matches device model, codename, build ID & kernel KMI to the EXACT file to flash + Brick-Guard .img header verifier.",
-            testTag = "bios_menu_file_finder"
+            title = "Root Manager [SU / MODS]",
+            rightTag = when (state.rootAccess.status) {
+                com.example.data.model.RootStatusLevel.GRANTED -> "UID=0"
+                com.example.data.model.RootStatusLevel.DENIED_OR_UNAVAILABLE -> "DENIED"
+                com.example.data.model.RootStatusLevel.NOT_ROOTED -> "NO SU"
+                else -> "CHECK"
+            },
+            helpText = "Real root shell & manager: probe su binaries, manage /data/adb/modules, inspect/install local .zip modules, run shell commands & power actions.",
+            testTag = "bios_menu_root_manager"
         ),
         BiosMenuEntry(
             index = 1,
+            title = "Web Module Store [HTTPS]",
+            rightTag = "GITHUB",
+            helpText = "Live GitHub Releases Module Store with direct .zip download links, category filters, and copyable URLs.",
+            testTag = "bios_menu_module_store"
+        ),
+        BiosMenuEntry(
+            index = 2,
+            title = "Life Saver Suite [WEB]",
+            rightTag = "2 TOOLS",
+            helpText = "Open 2-item Web finder menu: (1) Official LineageOS Finder (API v2) and (2) TWRP Recovery Finder (dl.twrp.me).",
+            testTag = "bios_menu_file_finder"
+        ),
+        BiosMenuEntry(
+            index = 3,
             title = "Standard Readiness Info",
             rightTag = state.deviceReport?.primaryAbi ?: "SCAN",
             helpText = "Inspect read-only CPU ABI, Android API level, RAM, storage, kernel release, and recommended boot/init_boot target.",
             testTag = "bios_menu_device"
         ),
         BiosMenuEntry(
-            index = 2,
+            index = 4,
             title = "Systemless Root Guide",
             rightTag = "${state.completedCount}/${state.totalStepsCount}",
             helpText = "Complete 8-step Systemless Root setup procedure: backup, OEM unlock, image extraction, patching, flashing, and verification.",
             testTag = "bios_menu_guide"
         ),
         BiosMenuEntry(
-            index = 3,
+            index = 5,
             title = "ADB / Fastboot Commands",
             rightTag = "${state.commands.size} CMD",
             helpText = "Categorized shell command reference with instant clipboard copy for ADB, Fastboot, diagnostics, and rescue.",
             testTag = "bios_menu_commands"
         ),
         BiosMenuEntry(
-            index = 4,
+            index = 6,
             title = "Partition & Boot Map",
             rightTag = "LAYERS",
             helpText = "Review init_boot, boot, system, vendor, vbmeta, and userdata roles in a non-destructive systemless overlay.",
             testTag = "bios_menu_partitions"
         ),
         BiosMenuEntry(
-            index = 5,
+            index = 7,
             title = "Safety & Risk Warnings",
             rightTag = "WARN!",
             helpText = "Critical advisories: mandatory data wipe on unlock, Play Integrity impact, Knox e-fuse, and relock hazards.",
             testTag = "bios_menu_safety"
         ),
         BiosMenuEntry(
-            index = 6,
+            index = 8,
             title = "Bootloop Rescue FAQ",
             rightTag = "FIXES",
             helpText = "Step-by-step recovery routines for module bootloops, stuck splash logos, missing Fastboot drivers, and OTAs.",
             testTag = "bios_menu_troubleshoot"
         ),
         BiosMenuEntry(
-            index = 7,
+            index = 9,
+            title = "Unnecessary Features",
+            rightTag = "[LAB]",
+            helpText = "Secret experimental test lab: CRT Phosphor tints (VGA Blue / IBM Green / Amber), CPU SHA-256 bench & dev flag.",
+            testTag = "bios_menu_lab"
+        ),
+        BiosMenuEntry(
+            index = 10,
             title = "Reset Setup Checklist",
             rightTag = "[CLR]",
             helpText = "Load default empty checklist state (clears all marked guide step completions without touching your device).",
             testTag = "bios_menu_reset"
         ),
         BiosMenuEntry(
-            index = 8,
+            index = 11,
             title = "UI Design: [AWARD BIOS]",
             rightTag = "→ M3",
             helpText = "Toggle Rooting Maestro immediately back to the modern Material 3 interface design.",
@@ -116,15 +142,18 @@ fun BiosMainMenuScreen(
     val activateEntry: (BiosMenuEntry) -> Unit = { entry ->
         onSelectIndex(entry.index)
         when (entry.index) {
-            0 -> onNavigate(BiosScreen.FILE_FINDER)
-            1 -> onNavigate(BiosScreen.DEVICE_INFO)
-            2 -> onNavigate(BiosScreen.GUIDE_LIST)
-            3 -> onNavigate(BiosScreen.COMMANDS)
-            4 -> onNavigate(BiosScreen.PARTITION_MAP)
-            5 -> onNavigate(BiosScreen.SAFETY)
-            6 -> onNavigate(BiosScreen.TROUBLESHOOT)
-            7 -> onResetProgress()
-            8 -> onSwitchDesign(UiDesignMode.MATERIAL3)
+            0 -> onNavigate(BiosScreen.ROOT_MANAGER)
+            1 -> onNavigate(BiosScreen.MODULE_STORE)
+            2 -> onNavigate(BiosScreen.LIFE_SAVER_MENU)
+            3 -> onNavigate(BiosScreen.DEVICE_INFO)
+            4 -> onNavigate(BiosScreen.GUIDE_LIST)
+            5 -> onNavigate(BiosScreen.COMMANDS)
+            6 -> onNavigate(BiosScreen.PARTITION_MAP)
+            7 -> onNavigate(BiosScreen.SAFETY)
+            8 -> onNavigate(BiosScreen.TROUBLESHOOT)
+            9 -> onNavigate(BiosScreen.UNNECESSARY_LAB)
+            10 -> onResetProgress()
+            11 -> onSwitchDesign(UiDesignMode.MATERIAL3)
         }
     }
 

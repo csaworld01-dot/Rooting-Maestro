@@ -18,17 +18,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Store
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Store
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -47,7 +50,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.LifeSaverSection
 import com.example.data.model.MaterialTab
 import com.example.data.model.UiDesignMode
 import com.example.ui.theme.AwardBiosColors
@@ -63,10 +68,10 @@ private data class NavTabSpec(
 
 private val materialTabs = listOf(
     NavTabSpec(MaterialTab.HOME, Icons.Filled.Home, Icons.Outlined.Home),
+    NavTabSpec(MaterialTab.ROOT, Icons.Filled.AdminPanelSettings, Icons.Outlined.AdminPanelSettings),
+    NavTabSpec(MaterialTab.MODULES, Icons.Filled.Store, Icons.Outlined.Store),
     NavTabSpec(MaterialTab.FINDER, Icons.Filled.AutoFixHigh, Icons.Outlined.AutoFixHigh),
-    NavTabSpec(MaterialTab.GUIDE, Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
-    NavTabSpec(MaterialTab.COMMANDS, Icons.Filled.Terminal, Icons.Outlined.Terminal),
-    NavTabSpec(MaterialTab.HELP, Icons.Filled.Shield, Icons.Outlined.Shield)
+    NavTabSpec(MaterialTab.GUIDE, Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,11 +80,18 @@ fun MaterialMaestroApp(
     state: MaestroUiState,
     viewModel: MaestroViewModel,
     snackbarHostState: SnackbarHostState,
-    onPickImageFile: () -> Unit
+    onPickImageFile: () -> Unit,
+    onPickModuleZip: () -> Unit
 ) {
-    // Allow hardware Back to return to Home tab from secondary tabs
-    BackHandler(enabled = state.activeMaterialTab != MaterialTab.HOME) {
-        viewModel.selectMaterialTab(MaterialTab.HOME)
+    // Allow hardware Back to pop out of Life Saver sub-screens, then return to Home tab
+    BackHandler(
+        enabled = state.activeMaterialTab != MaterialTab.HOME
+    ) {
+        if (state.activeMaterialTab == MaterialTab.FINDER && state.lifeSaverSection != LifeSaverSection.MENU) {
+            viewModel.selectLifeSaverSection(LifeSaverSection.MENU)
+        } else {
+            viewModel.selectMaterialTab(MaterialTab.HOME)
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -98,15 +110,47 @@ fun MaterialMaestroApp(
                         Text(
                             text = when (state.activeMaterialTab) {
                                 MaterialTab.HOME -> "Rooting Maestro"
-                                MaterialTab.FINDER -> "Life Saver Finder"
+                                MaterialTab.ROOT -> "Root Manager"
+                                MaterialTab.MODULES -> "Module Store"
+                                MaterialTab.FINDER -> when (state.lifeSaverSection) {
+                                    LifeSaverSection.MENU -> "Life Saver"
+                                    LifeSaverSection.LINEAGE_FINDER -> "LineageOS Finder"
+                                    LifeSaverSection.TWRP_FINDER -> "TWRP Finder"
+                                }
                                 MaterialTab.GUIDE -> "Systemless Guide"
-                                MaterialTab.COMMANDS -> "Command Ref"
+                                MaterialTab.LAB -> "Unnecessary Features"
                                 MaterialTab.HELP -> "Safety & Settings"
                             },
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     actions = {
+                        IconButton(
+                            onClick = { viewModel.selectMaterialTab(MaterialTab.LAB) },
+                            modifier = Modifier.testTag("topbar_open_lab")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Science,
+                                contentDescription = "Open Unnecessary Features Lab",
+                                tint = if (state.activeMaterialTab == MaterialTab.LAB)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.selectMaterialTab(MaterialTab.HELP) },
+                            modifier = Modifier.testTag("topbar_open_help")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = "Open Safety & Settings",
+                                tint = if (state.activeMaterialTab == MaterialTab.HELP)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         // Instant retro BIOS switcher pill in top bar
                         Surface(
                             onClick = { viewModel.setDesignMode(UiDesignMode.AWARD_BIOS) },
@@ -114,11 +158,11 @@ fun MaterialMaestroApp(
                             color = AwardBiosColors.VgaBlue,
                             border = BorderStroke(1.dp, AwardBiosColors.VgaYellow.copy(alpha = 0.85f)),
                             modifier = Modifier
-                                .padding(end = 12.dp)
+                                .padding(end = 10.dp)
                                 .testTag("topbar_switch_to_bios")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -127,7 +171,7 @@ fun MaterialMaestroApp(
                                     tint = AwardBiosColors.VgaYellow,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = "BIOS",
                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -155,7 +199,7 @@ fun MaterialMaestroApp(
                                         contentDescription = spec.tab.label
                                     )
                                 },
-                                label = { Text(spec.tab.label) },
+                                label = { Text(spec.tab.label, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_tab_${spec.tab.name.lowercase()}")
                             )
                         }
@@ -202,9 +246,42 @@ fun MaterialMaestroApp(
                                 onNavigateTab = viewModel::selectMaterialTab,
                                 onOpenStep = viewModel::openGuideStepInMaterial
                             )
+                            MaterialTab.ROOT -> MaterialRootManagerScreen(
+                                state = state,
+                                onCheckRoot = viewModel::checkRootAccess,
+                                onRefreshModules = viewModel::refreshInstalledModules,
+                                onToggleModuleDisabled = viewModel::toggleInstalledModuleDisabled,
+                                onToggleModuleRemoval = viewModel::toggleInstalledModuleRemoval,
+                                onRunShellCommand = viewModel::runShellCommand,
+                                onToggleShellAsRoot = viewModel::setShellRunAsRoot,
+                                onClearShellHistory = viewModel::clearShellHistory,
+                                onPowerAction = viewModel::executePowerAction,
+                                onPickModuleZip = onPickModuleZip,
+                                onInstallInspectedZip = viewModel::installInspectedModuleZip,
+                                onClearZipState = viewModel::clearModuleZipState,
+                                onOpenModuleStore = { viewModel.selectMaterialTab(MaterialTab.MODULES) },
+                                onCopyText = viewModel::copyCommand
+                            )
+                            MaterialTab.MODULES -> MaterialModuleStoreScreen(
+                                state = state,
+                                onQueryChange = viewModel::setModuleSearchQuery,
+                                onSearch = { viewModel.loadModuleStore() },
+                                onSelectCategory = viewModel::selectModuleCategory,
+                                onRefresh = { viewModel.loadModuleStore(forceRefresh = true) },
+                                onDownloadModule = viewModel::downloadModuleZip,
+                                onCopyUrl = viewModel::copyCommand,
+                                onOpenUrl = viewModel::openExternalUrl,
+                                onPickLocalZip = {
+                                    viewModel.selectMaterialTab(MaterialTab.ROOT)
+                                    onPickModuleZip()
+                                }
+                            )
                             MaterialTab.FINDER -> MaterialFinderScreen(
                                 state = state,
+                                onSelectSection = viewModel::selectLifeSaverSection,
                                 onSelectEngine = viewModel::selectRootEngine,
+                                onSearchLineageWeb = viewModel::runLineageWebLookup,
+                                onSearchTwrpWeb = viewModel::runTwrpWebLookup,
                                 onPickImageFile = onPickImageFile,
                                 onClearInspection = viewModel::clearImageInspection,
                                 onRefreshDevice = viewModel::refreshDeviceInfo,
@@ -218,13 +295,13 @@ fun MaterialMaestroApp(
                                 onCopyCommand = viewModel::copyCommand,
                                 onResetProgress = viewModel::resetProgress
                             )
-                            MaterialTab.COMMANDS -> MaterialCommandsScreen(
+                            MaterialTab.LAB -> MaterialLabScreen(
                                 state = state,
-                                onSearchChange = viewModel::setCommandSearchQuery,
-                                onCategoryChange = viewModel::setCommandCategory,
-                                onToggleBookmarkedOnly = viewModel::toggleBookmarkedOnly,
-                                onToggleBookmark = viewModel::toggleCommandBookmark,
-                                onCopyCommand = viewModel::copyCommand
+                                onSelectBiosPalette = viewModel::setBiosPaletteMode,
+                                onToggleScanlines = viewModel::toggleBiosScanlines,
+                                onRunCpuBench = viewModel::runCpuHashBench,
+                                onUnlockDevFlag = viewModel::unlockDevFlag,
+                                onCopyText = viewModel::copyCommand
                             )
                             MaterialTab.HELP -> MaterialHelpScreen(
                                 state = state,

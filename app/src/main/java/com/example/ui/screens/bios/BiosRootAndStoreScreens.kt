@@ -1,0 +1,448 @@
+package com.example.ui.screens.bios
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.model.ModuleStoreCategory
+import com.example.data.model.ModuleStoreLoadState
+import com.example.data.model.ModuleZipState
+import com.example.data.model.PowerAction
+import com.example.data.model.RootStatusLevel
+import com.example.data.model.StoreModuleItem
+import com.example.ui.components.BiosDoubleDivider
+import com.example.ui.components.BiosFrameBox
+import com.example.ui.screens.material.formatBytes
+import com.example.ui.theme.AwardBiosColors
+import com.example.ui.theme.BiosTextStyles
+import com.example.ui.viewmodel.MaestroUiState
+
+@Composable
+fun BiosRootManagerScreen(
+    state: MaestroUiState,
+    onCheckRoot: () -> Unit,
+    onRefreshModules: () -> Unit,
+    onToggleModuleDisabled: (String, Boolean) -> Unit,
+    onRunShellCommand: (String) -> Unit,
+    onPowerAction: (PowerAction) -> Unit,
+    onPickModuleZip: () -> Unit,
+    onInstallInspectedZip: () -> Unit,
+    onOpenStore: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val access = state.rootAccess
+    val isRooted = access.status == RootStatusLevel.GRANTED
+    var shellCmd by rememberSaveable { mutableStateOf("id") }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        BiosFrameBox(
+            title = "ROOT MANAGER [SU / MODULES]",
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val statusClr = when (access.status) {
+                    RootStatusLevel.GRANTED -> AwardBiosColors.VgaGreen
+                    RootStatusLevel.DENIED_OR_UNAVAILABLE -> AwardBiosColors.VgaYellow
+                    else -> AwardBiosColors.VgaRedBar
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, statusClr)
+                        .background(AwardBiosColors.VgaDarkBlue)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "STATUS  : ${access.status.name} (${access.providerName})",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = statusClr
+                    )
+                    Text(
+                        text = "SU PATH : ${access.suPathFound ?: "NOT FOUND"}",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaWhite
+                    )
+                    Text(
+                        text = "SELINUX : ${access.selinuxMode}  |  BIN: ${access.installerBinary?.substringAfterLast('/') ?: "NONE"}",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaCyan
+                    )
+                    Text(
+                        text = access.diagnosticMessage,
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                }
+
+                BiosActionBar(
+                    label = if (access.status == RootStatusLevel.CHECKING) "[ PROBING SU... ]" else "[ CHECK / REQUEST ROOT ]",
+                    highlight = true,
+                    onClick = onCheckRoot,
+                    testTag = "bios_check_root_button"
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    BiosActionBar(
+                        label = "[ PICK .ZIP ]",
+                        highlight = false,
+                        onClick = onPickModuleZip,
+                        modifier = Modifier.weight(1f),
+                        testTag = "bios_pick_zip_button"
+                    )
+                    BiosActionBar(
+                        label = "[ WEB STORE ]",
+                        highlight = false,
+                        onClick = onOpenStore,
+                        modifier = Modifier.weight(1f),
+                        testTag = "bios_open_store_button"
+                    )
+                }
+
+                when (val zs = state.moduleZipState) {
+                    is ModuleZipState.Inspected -> {
+                        Text(
+                            text = "ZIP: ${zs.info.moduleName ?: zs.info.fileName} (${formatBytes(zs.info.fileSizeBytes)})",
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaYellow
+                        )
+                        if (isRooted && zs.info.hasModuleProp) {
+                            BiosActionBar(
+                                label = "[ INSTALL SELECTED MODULE ]",
+                                highlight = true,
+                                onClick = onInstallInspectedZip
+                            )
+                        }
+                    }
+                    is ModuleZipState.InstallFinished -> {
+                        Text(
+                            text = "INSTALL EXIT=${zs.exitCode}: ${zs.output.take(160)}",
+                            style = BiosTextStyles.BodyCompact,
+                            color = if (zs.exitCode == 0) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+                        )
+                    }
+                    else -> Unit
+                }
+
+                BiosDoubleDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "/data/adb/modules (${state.installedModules.size})",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = AwardBiosColors.VgaYellow
+                    )
+                    if (isRooted) {
+                        Text(
+                            text = "[REFRESH]",
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaCyan,
+                            modifier = Modifier
+                                .clickable(onClick = onRefreshModules)
+                                .padding(horizontal = 6.dp, vertical = 14.dp)
+                        )
+                    }
+                }
+                if (!isRooted) {
+                    Text(
+                        text = "ROOT (uid=0) REQUIRED TO LIST/TOGGLE INSTALLED MODULES.",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                } else if (state.installedModules.isEmpty()) {
+                    Text(
+                        text = "NO MODULES FOUND IN /data/adb/modules.",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                } else {
+                    state.installedModules.forEach { mod ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, AwardBiosColors.VgaCyan)
+                                .background(AwardBiosColors.VgaDarkBlue)
+                                .clickable { onToggleModuleDisabled(mod.id, !mod.isDisabled) }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${mod.name} (${mod.version})",
+                                style = BiosTextStyles.BodyCompact,
+                                color = AwardBiosColors.VgaWhite,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (mod.isDisabled) "[DISABLED]" else "[ ACTIVE ]",
+                                style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                color = if (mod.isDisabled) AwardBiosColors.VgaYellow else AwardBiosColors.VgaGreen
+                            )
+                        }
+                    }
+                }
+
+                BiosDoubleDivider()
+                Text(
+                    text = if (isRooted) "SHELL (su -c)" else "SHELL (sh -c, unprivileged)",
+                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                    color = AwardBiosColors.VgaYellow
+                )
+                OutlinedTextField(
+                    value = shellCmd,
+                    onValueChange = { shellCmd = it },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = AwardBiosColors.VgaWhite,
+                        unfocusedTextColor = AwardBiosColors.VgaWhite,
+                        focusedBorderColor = AwardBiosColors.VgaYellow,
+                        unfocusedBorderColor = AwardBiosColors.VgaCyan
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                BiosActionBar(
+                    label = if (state.shellRunning) "[ EXECUTING... ]" else "[ RUN COMMAND ]",
+                    highlight = true,
+                    onClick = { onRunShellCommand(shellCmd) }
+                )
+                state.shellHistory.take(2).forEach { entry ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .border(1.dp, AwardBiosColors.VgaLightGray)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "${if (entry.asRoot) "#" else "$"} ${entry.command} [exit ${entry.exitCode}]",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaCyan
+                        )
+                        val body = (entry.stdout + "\n" + entry.stderr).trim().ifBlank { "(no output)" }
+                        Text(
+                            text = body.take(400),
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaWhite
+                        )
+                    }
+                }
+
+                if (isRooted) {
+                    BiosDoubleDivider()
+                    Text("POWER:", style = BiosTextStyles.BodyCompact, color = AwardBiosColors.VgaYellow)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        PowerAction.entries.forEach { act ->
+                            BiosActionBar(
+                                label = "[${act.label.removePrefix("Reboot ").uppercase().take(6)}]",
+                                highlight = false,
+                                onClick = { onPowerAction(act) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BiosModuleStoreScreen(
+    state: MaestroUiState,
+    onSelectCategory: (ModuleStoreCategory) -> Unit,
+    onRefresh: () -> Unit,
+    onDownloadModule: (StoreModuleItem) -> Unit,
+    onCopyUrl: (String, String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        BiosFrameBox(
+            title = "WEB MODULE STORE [GITHUB API]",
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    ModuleStoreCategory.entries.take(4).forEach { cat ->
+                        val sel = state.moduleStoreCategory == cat
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .border(1.dp, if (sel) AwardBiosColors.VgaYellow else AwardBiosColors.VgaCyan)
+                                .background(if (sel) AwardBiosColors.VgaRedBar else AwardBiosColors.VgaDarkBlue)
+                                .clickable { onSelectCategory(cat) },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = cat.label.uppercase(),
+                                style = BiosTextStyles.BodyCompact,
+                                color = if (sel) AwardBiosColors.VgaYellow else AwardBiosColors.VgaWhite,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                BiosActionBar(
+                    label = "[ REFRESH LIVE GITHUB STORE ]",
+                    highlight = true,
+                    onClick = onRefresh,
+                    testTag = "bios_store_refresh_button"
+                )
+
+                when (val ls = state.moduleStoreState) {
+                    is ModuleStoreLoadState.Idle -> Text(
+                        text = "Press REFRESH to fetch direct module .zip links from GitHub.",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                    is ModuleStoreLoadState.Loading -> Text(
+                        text = "QUERYING api.github.com...",
+                        style = BiosTextStyles.Command.copy(fontWeight = FontWeight.Bold),
+                        color = AwardBiosColors.VgaYellow
+                    )
+                    is ModuleStoreLoadState.Error -> Text(
+                        text = "ERROR: ${ls.message}",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaYellow
+                    )
+                    is ModuleStoreLoadState.Ready -> {
+                        Text(
+                            text = ls.sourceSummary,
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaGreen
+                        )
+                        ls.items.take(10).forEach { mod ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, AwardBiosColors.VgaCyan)
+                                    .background(AwardBiosColors.VgaDarkBlue)
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "${mod.name} (${mod.latestVersion}) ★${mod.stars}",
+                                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                    color = AwardBiosColors.VgaYellow
+                                )
+                                Text(
+                                    text = mod.description,
+                                    style = BiosTextStyles.BodyCompact,
+                                    color = AwardBiosColors.VgaWhite,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val link = mod.directDownloadUrl ?: mod.releasePageUrl
+                                Text(
+                                    text = mod.assetName ?: "Releases Page",
+                                    style = BiosTextStyles.BodyCompact,
+                                    color = if (mod.directDownloadUrl != null) AwardBiosColors.VgaGreen else AwardBiosColors.VgaCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                    BiosActionBar(
+                                        label = if (mod.directDownloadUrl != null) "[ DL .ZIP ]" else "[ OPEN ]",
+                                        highlight = true,
+                                        onClick = { onDownloadModule(mod) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    BiosActionBar(
+                                        label = "[ COPY URL ]",
+                                        highlight = false,
+                                        onClick = { onCopyUrl(link, "${mod.name} URL") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    BiosActionBar(
+                                        label = "[ REPO ]",
+                                        highlight = false,
+                                        onClick = { onOpenUrl(mod.repoUrl) },
+                                        modifier = Modifier.weight(0.8f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BiosActionBar(
+    label: String,
+    highlight: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    val base = modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .border(1.dp, if (highlight) AwardBiosColors.VgaYellow else AwardBiosColors.VgaCyan)
+        .background(if (highlight) AwardBiosColors.VgaRedBar else AwardBiosColors.VgaDarkBlue)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 6.dp)
+    Row(
+        modifier = if (testTag != null) base.testTag(testTag) else base,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+            color = if (highlight) AwardBiosColors.VgaYellow else AwardBiosColors.VgaWhite,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

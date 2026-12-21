@@ -1,11 +1,13 @@
 package com.example.ui
 
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -46,8 +48,20 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
         }
     }
 
+    val moduleZipPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.inspectModuleZip(uri)
+        }
+    }
+
     val openImagePicker: () -> Unit = {
         imagePickerLauncher.launch(arrayOf("*/*"))
+    }
+
+    val openModuleZipPicker: () -> Unit = {
+        moduleZipPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
     }
 
     // Keep system status/nav bar icon luminance crisp for BOTH light M3, dark M3, and blue Award BIOS
@@ -76,7 +90,7 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                     clipboard?.setPrimaryClip(ClipData.newPlainText(event.label, event.command))
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar(
-                        message = "Copied: ${event.command}",
+                        message = "Copied: ${event.label}",
                         duration = SnackbarDuration.Short
                     )
                 }
@@ -101,6 +115,42 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                         )
                     }
                 }
+                is MaestroUiEvent.DownloadFile -> {
+                    val queued = runCatching {
+                        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                            ?: error("DownloadManager unavailable")
+                        val request = DownloadManager.Request(Uri.parse(event.url)).apply {
+                            setTitle(event.title)
+                            setDescription("Downloading ${event.fileName}")
+                            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, event.fileName)
+                            setAllowedOverMetered(true)
+                            setAllowedOverRoaming(true)
+                        }
+                        dm.enqueue(request)
+                    }.isSuccess
+
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    if (queued) {
+                        snackbarHostState.showSnackbar(
+                            message = "Downloading ${event.fileName} to Downloads/",
+                            duration = SnackbarDuration.Short
+                        )
+                    } else {
+                        // Fallback cleanly to browser direct download link
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(event.url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }.onFailure {
+                            snackbarHostState.showSnackbar(
+                                message = "Unable to start download. Copy direct link instead.",
+                                duration = SnackbarDuration.Short
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -116,13 +166,15 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                     state = state,
                     viewModel = viewModel,
                     snackbarHostState = snackbarHostState,
-                    onPickImageFile = openImagePicker
+                    onPickImageFile = openImagePicker,
+                    onPickModuleZip = openModuleZipPicker
                 )
                 UiDesignMode.AWARD_BIOS -> AwardBiosRootShell(
                     state = state,
                     viewModel = viewModel,
                     snackbarHostState = snackbarHostState,
-                    onPickImageFile = openImagePicker
+                    onPickImageFile = openImagePicker,
+                    onPickModuleZip = openModuleZipPicker
                 )
             }
         }

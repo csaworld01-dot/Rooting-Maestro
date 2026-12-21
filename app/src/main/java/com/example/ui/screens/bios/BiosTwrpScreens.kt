@@ -1,0 +1,282 @@
+package com.example.ui.screens.bios
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.model.BiosScreen
+import com.example.data.model.WebLookupState
+import com.example.ui.components.BiosCommandBlock
+import com.example.ui.components.BiosDoubleDivider
+import com.example.ui.components.BiosFrameBox
+import com.example.ui.components.BiosMenuItemRow
+import com.example.ui.theme.AwardBiosColors
+import com.example.ui.theme.BiosTextStyles
+import com.example.ui.viewmodel.MaestroUiState
+
+@Composable
+fun BiosLifeSaverMenuScreen(
+    state: MaestroUiState,
+    onOpenRootFinder: () -> Unit,
+    onOpenTwrpFinder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        BiosFrameBox(
+            title = "LIFE SAVER MENU [2 TOOLS]",
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Select Web-assisted finder for ${state.deviceReport?.manufacturer ?: "Android"} ${state.deviceReport?.model ?: "Device"}:",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaLightGray
+                )
+                BiosDoubleDivider()
+
+                BiosMenuItemRow(
+                    label = "1. LineageOS Finder [WEB]",
+                    rightTag = "ROM API",
+                    selected = true,
+                    onClick = onOpenRootFinder,
+                    modifier = Modifier.testTag("bios_lifesaver_root")
+                )
+                Text(
+                    text = "   Queries official LineageOS v2 API for codename '${state.deviceReport?.deviceCode ?: "device"}' + SHA-256 & sideload cmds.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "2. TWRP Recovery Finder",
+                    rightTag = "[WEB]",
+                    selected = false,
+                    onClick = onOpenTwrpFinder,
+                    labelColor = AwardBiosColors.VgaGreen,
+                    modifier = Modifier.testTag("bios_lifesaver_twrp")
+                )
+                Text(
+                    text = "   Checks dl.twrp.me live for codename '${state.deviceReport?.deviceCode ?: "device"}' + install cmds & XDA search.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+                Text(
+                    text = "ESC: Return to CMOS Main Menu",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaLightGray
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BiosTwrpFinderScreen(
+    state: MaestroUiState,
+    onSearchTwrp: () -> Unit,
+    onCopyCommand: (String, String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val codename = state.deviceReport?.deviceCode ?: "unknown"
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        BiosFrameBox(
+            title = "TWRP RECOVERY FINDER [WEB]",
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "TARGET: dl.twrp.me/${codename.lowercase()}/",
+                    style = BiosTextStyles.Command,
+                    color = AwardBiosColors.VgaCyan
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .border(1.dp, AwardBiosColors.VgaYellow)
+                        .background(AwardBiosColors.VgaRedBar)
+                        .clickable(onClick = onSearchTwrp)
+                        .padding(horizontal = 8.dp)
+                        .testTag("bios_twrp_scan_button"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "[ SCAN TWRP WEB INDEX ]",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = AwardBiosColors.VgaYellow
+                    )
+                }
+
+                when (val twrp = state.twrpWebLookup) {
+                    is WebLookupState.Idle -> {
+                        Text(
+                            text = "Press SCAN to query official Team Win Recovery Project index.",
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaLightGray
+                        )
+                    }
+                    is WebLookupState.Loading -> {
+                        Text(
+                            text = "CONTACTING dl.twrp.me... PLEASE WAIT",
+                            style = BiosTextStyles.Command.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaYellow
+                        )
+                    }
+                    is WebLookupState.Ready -> {
+                        val data = twrp.data
+                        val statusColor = if (data.officialFound) AwardBiosColors.VgaGreen else AwardBiosColors.VgaCyan
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, statusColor)
+                                .background(AwardBiosColors.VgaDarkBlue)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = if (data.officialFound) "OFFICIAL TWRP DETECTED!" else "NO OFFICIAL INDEX MATCH",
+                                style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                color = statusColor
+                            )
+                            Text(
+                                text = data.statusSummary,
+                                style = BiosTextStyles.BodyCompact,
+                                color = AwardBiosColors.VgaWhite
+                            )
+                        }
+
+                        if (data.builds.isNotEmpty()) {
+                            BiosDoubleDivider()
+                            Text(
+                                text = "DISCOVERED BUILDS:",
+                                style = BiosTextStyles.BodyCompact,
+                                color = AwardBiosColors.VgaYellow
+                            )
+                            data.builds.forEach { build ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .border(1.dp, AwardBiosColors.VgaGreen)
+                                        .background(AwardBiosColors.VgaDarkBlue)
+                                        .clickable { onOpenUrl(build.pageUrl) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = build.fileName,
+                                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                        color = AwardBiosColors.VgaGreen,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "[DL]",
+                                        style = BiosTextStyles.BodyCompact,
+                                        color = AwardBiosColors.VgaYellow
+                                    )
+                                }
+                            }
+                        }
+
+                        BiosCommandBlock(
+                            command = data.installCommand,
+                            label = "INSTALL (${data.flashMethod})",
+                            onCopy = { onCopyCommand(data.installCommand, "TWRP install cmd") }
+                        )
+                        BiosCommandBlock(
+                            command = data.altCommand,
+                            label = "ALTERNATIVE / POST-FLASH",
+                            onCopy = { onCopyCommand(data.altCommand, "TWRP alt cmd") }
+                        )
+
+                        data.notes.forEachIndexed { idx, note ->
+                            Text(
+                                text = " ${idx + 1}. $note",
+                                style = BiosTextStyles.BodyCompact,
+                                color = AwardBiosColors.VgaLightGray
+                            )
+                        }
+
+                        BiosDoubleDivider()
+                        Text(
+                            text = "WEB & XDA SEARCH LINKS:",
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaLightGray
+                        )
+                        data.searchLinks.forEach { link ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .border(1.dp, AwardBiosColors.VgaCyan)
+                                    .background(AwardBiosColors.VgaDarkBlue)
+                                    .clickable { onOpenUrl(link.url) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "► ${link.title}",
+                                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                    color = AwardBiosColors.VgaYellow,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "[OPEN]",
+                                    style = BiosTextStyles.BodyCompact,
+                                    color = AwardBiosColors.VgaCyan
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+    }
+}

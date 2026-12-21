@@ -22,10 +22,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
@@ -339,32 +341,64 @@ fun MaterialDashboardScreen(
                 }
             }
 
-            // Quick Actions Row
+            // Quick Actions Grid
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    QuickTile(
-                        title = "ADB & Fastboot",
-                        subtitle = "${state.commands.size} commands",
-                        icon = Icons.Filled.Terminal,
-                        accent = MaterialTheme.colorScheme.secondary,
-                        onClick = { onNavigateTab(MaterialTab.COMMANDS) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_commands_tile")
-                    )
-                    QuickTile(
-                        title = "Safety & Rescue",
-                        subtitle = "Bootloop fixes",
-                        icon = Icons.Filled.Shield,
-                        accent = MaterialTheme.colorScheme.tertiary,
-                        onClick = { onNavigateTab(MaterialTab.HELP) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_help_tile")
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        QuickTile(
+                            title = "Root Manager",
+                            subtitle = when (state.rootAccess.status) {
+                                com.example.data.model.RootStatusLevel.GRANTED -> "uid=0 ready"
+                                com.example.data.model.RootStatusLevel.DENIED_OR_UNAVAILABLE -> "su denied"
+                                com.example.data.model.RootStatusLevel.NOT_ROOTED -> "No su found"
+                                else -> "su & modules"
+                            },
+                            icon = Icons.Filled.AdminPanelSettings,
+                            accent = MaterialTheme.colorScheme.primary,
+                            onClick = { onNavigateTab(MaterialTab.ROOT) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_root_manager_tile")
+                        )
+                        QuickTile(
+                            title = "Module Store",
+                            subtitle = "Direct .zip web",
+                            icon = Icons.Filled.Store,
+                            accent = Color(0xFF10B981),
+                            onClick = { onNavigateTab(MaterialTab.MODULES) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_module_store_tile")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        QuickTile(
+                            title = "Unnecessary Lab",
+                            subtitle = "Test features",
+                            icon = Icons.Filled.Terminal,
+                            accent = MaterialTheme.colorScheme.secondary,
+                            onClick = { onNavigateTab(MaterialTab.LAB) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_commands_tile")
+                        )
+                        QuickTile(
+                            title = "Safety & Rescue",
+                            subtitle = "Bootloop fixes",
+                            icon = Icons.Filled.Shield,
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            onClick = { onNavigateTab(MaterialTab.HELP) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_help_tile")
+                        )
+                    }
                 }
             }
 
@@ -476,7 +510,124 @@ fun MaterialDashboardScreen(
                     }
                 }
             }
+            // About Rooting Maestro (Material 3 Home only)
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("about_rooting_maestro_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shield,
+                                    contentDescription = stringResource(id = R.string.about_rooting_maestro_title),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(id = R.string.about_rooting_maestro_title),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(id = R.string.about_rooting_maestro_subtitle),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(id = R.string.about_rooting_maestro_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AboutFeatureTag(
+                                text = "8-Step Guide",
+                                modifier = Modifier.weight(1f)
+                            )
+                            AboutFeatureTag(
+                                text = "Life Saver",
+                                modifier = Modifier.weight(1f)
+                            )
+                            AboutFeatureTag(
+                                text = "Dual UI",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.about_rooting_maestro_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
             item { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun AboutFeatureTag(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

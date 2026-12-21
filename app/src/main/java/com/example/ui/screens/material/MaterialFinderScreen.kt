@@ -18,15 +18,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
@@ -48,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.BootImageInspectionResult
 import com.example.data.model.ExactFlashMatch
 import com.example.data.model.ImageAnalysisState
+import com.example.data.model.LifeSaverSection
 import com.example.data.model.ReadinessStatus
 import com.example.data.model.RootEngine
 import com.example.ui.components.StatusChip
@@ -70,7 +77,10 @@ import java.util.Locale
 @Composable
 fun MaterialFinderScreen(
     state: MaestroUiState,
+    onSelectSection: (LifeSaverSection) -> Unit,
     onSelectEngine: (RootEngine) -> Unit,
+    onSearchLineageWeb: () -> Unit,
+    onSearchTwrpWeb: () -> Unit,
     onPickImageFile: () -> Unit,
     onClearInspection: () -> Unit,
     onRefreshDevice: () -> Unit,
@@ -92,243 +102,405 @@ fun MaterialFinderScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Root Engine Selector Card
-            item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoFixHigh,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "Life Saver File Finder",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Matches model, build ID & kernel KMI to exact file",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onRefreshDevice,
-                                modifier = Modifier.testTag("finder_refresh_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "Re-scan device specs",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            RootEngine.entries.forEach { engine ->
-                                val selected = state.selectedEngine == engine
-                                Surface(
-                                    onClick = { onSelectEngine(engine) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                    border = BorderStroke(
-                                        width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("engine_chip_${engine.id}")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = engine.displayName,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            // Two-Feature Life Saver Menu Header / Switcher
+            if (state.lifeSaverSection == LifeSaverSection.MENU) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Life Saver Menu",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Pick a Web-powered finder matched to ${report?.manufacturer ?: "your"} ${report?.model ?: "device"} (${report?.deviceCode ?: "codename"})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-            }
 
-            // Exact Flash Match Result Card
-            if (match != null) {
+                // Feature 1: Exact LineageOS Finder (Web)
                 item {
-                    ExactMatchCard(
-                        match = match,
-                        onCopyCommand = onCopyCommand,
-                        onOpenUrl = onOpenUrl
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 1 • LINEAGEOS (WEB)",
+                        title = "LineageOS Finder",
+                        subtitle = "Queries the official LineageOS API for your codename (${report?.deviceCode ?: "device"}) & OS version to find the exact .zip build, matching boot/init_boot image, SHA-256, and install commands.",
+                        pillText = "download.lineageos.org/devices/${report?.deviceCode?.lowercase() ?: "device"}",
+                        icon = Icons.Filled.AutoFixHigh,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onClick = { onSelectSection(LifeSaverSection.LINEAGE_FINDER) },
+                        modifier = Modifier.testTag("lifesaver_card_lineage")
                     )
                 }
-            }
 
-            // Zero-Permission Brick-Guard Image Header Verifier
-            item {
-                ImageVerifierCard(
-                    analysisState = state.imageAnalysisState,
-                    expectedPartition = match?.exactTargetPartition ?: "init_boot",
-                    onPickImage = onPickImageFile,
-                    onClear = onClearInspection,
-                    onCopyHash = { hash -> onCopyCommand(hash, "SHA-256") }
-                )
-            }
-
-            // Live Device Hardware Specs Summary
-            if (report != null) {
+                // Feature 2: TWRP Recovery Finder (Web)
                 item {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 2 • TEAM WIN (WEB)",
+                        title = "TWRP Recovery Finder",
+                        subtitle = "Checks dl.twrp.me live for your device codename (${report?.deviceCode ?: "device"}), parses official .img/.zip builds, generates exact install commands & XDA Web search.",
+                        pillText = "dl.twrp.me/${report?.deviceCode?.lowercase() ?: "device"}",
+                        icon = Icons.Filled.BuildCircle,
+                        accent = MaterialTheme.colorScheme.secondary,
+                        onClick = { onSelectSection(LifeSaverSection.TWRP_FINDER) },
+                        modifier = Modifier.testTag("lifesaver_card_twrp")
+                    )
+                }
+
+                // Compact live device specs summary right beneath the 2-option menu
+                if (report != null) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.Memory,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Detected Device Specs (Read-Only)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            report.specs.forEachIndexed { idx, spec ->
-                                if (idx > 0) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                }
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = spec.label,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Memory,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
                                         )
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = spec.value,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
+                                            text = "Active Device Profile",
+                                            style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
-                                    StatusChip(status = spec.status)
+                                    IconButton(
+                                        onClick = onRefreshDevice,
+                                        modifier = Modifier.testTag("finder_refresh_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = "Refresh device profile",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Raw Kernel Release",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = "${report.manufacturer} ${report.model}  •  ${report.deviceCode}\n" +
+                                        "Android ${report.androidVersion} (API ${report.sdkInt})  •  Patch ${report.securityPatch}\n" +
+                                        "Kernel: ${report.kernelVersion}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = report.kernelVersion,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = MaterialTheme.colorScheme.secondary
                                 )
                             }
                         }
                     }
                 }
-            }
-
-            // Partition Reference Quick List
-            items(state.partitions, key = { it.name }) { part ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(
-                        1.dp,
-                        if (part.modifiedBySystemless) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                        else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            } else {
+                // Sub-view Navigation Bar (Back to 2-item Menu + quick toggle)
+                item {
                     Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "/${part.name}",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = part.era,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (part.modifiedBySystemless) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant
+                            onClick = { onSelectSection(LifeSaverSection.MENU) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.testTag("lifesaver_back_to_menu")
                         ) {
-                            Text(
-                                text = if (part.modifiedBySystemless) "TARGET" else "UNTOUCHED",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (part.modifiedBySystemless) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back to Life Saver menu",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Menu",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
+                        listOf(LifeSaverSection.LINEAGE_FINDER, LifeSaverSection.TWRP_FINDER).forEach { sec ->
+                            val selected = state.lifeSaverSection == sec
+                            Surface(
+                                onClick = { onSelectSection(sec) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("lifesaver_switch_${sec.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = sec.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.lifeSaverSection == LifeSaverSection.LINEAGE_FINDER) {
+                    // Feature 1: Exact LineageOS Finder (Live Official API v2 + Brick-Guard)
+                    item {
+                        MaterialLineageFinderSection(
+                            codename = report?.deviceCode ?: "unknown",
+                            deviceName = "${report?.manufacturer ?: "Android"} ${report?.model ?: "Device"}",
+                            androidVersion = report?.androidVersion ?: "?",
+                            lineageState = state.lineageWebLookup,
+                            onSearchLineage = onSearchLineageWeb,
+                            onCopyCommand = onCopyCommand,
+                            onOpenUrl = onOpenUrl
+                        )
+                    }
+
+                    item {
+                        ImageVerifierCard(
+                            analysisState = state.imageAnalysisState,
+                            expectedPartition = match?.exactTargetPartition ?: "init_boot",
+                            onPickImage = onPickImageFile,
+                            onClear = onClearInspection,
+                            onCopyHash = { hash -> onCopyCommand(hash, "SHA-256") }
+                        )
+                    }
+
+                    if (report != null) {
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Detected Device Specs (Read-Only)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    report.specs.forEachIndexed { idx, spec ->
+                                        if (idx > 0) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = spec.label,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = spec.value,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            StatusChip(status = spec.status)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(state.partitions, key = { it.name }) { part ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (part.modifiedBySystemless) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "/${part.name}",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = part.era,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (part.modifiedBySystemless) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = if (part.modifiedBySystemless) "TARGET" else "UNTOUCHED",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (part.modifiedBySystemless) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Feature 2: TWRP Recovery Finder (Live Web)
+                    item {
+                        MaterialTwrpFinderSection(
+                            codename = report?.deviceCode ?: "unknown",
+                            deviceName = "${report?.manufacturer ?: "Android"} ${report?.model ?: "Device"}",
+                            androidVersion = report?.androidVersion ?: "?",
+                            twrpState = state.twrpWebLookup,
+                            onSearchTwrp = onSearchTwrpWeb,
+                            onCopyCommand = onCopyCommand,
+                            onOpenUrl = onOpenUrl
+                        )
                     }
                 }
             }
 
             item { Spacer(Modifier.height(14.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun LifeSaverMenuCard(
+    badge: String,
+    title: String,
+    subtitle: String,
+    pillText: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.5.dp, accent.copy(alpha = 0.5f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accent
+                        )
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Open $title",
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF0A0F14),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Language,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = pillText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = Color(0xFFE2E8F0),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -371,7 +543,6 @@ private fun ExactMatchCard(
                 )
             }
 
-            // Big exact file readout
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = Color(0xFF0A0F14),
@@ -426,7 +597,6 @@ private fun ExactMatchCard(
                 }
             }
 
-            // Key telemetry pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -448,7 +618,6 @@ private fun ExactMatchCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Tailored Flash + Rescue Commands
             TerminalCommandBox(
                 command = match.flashCommand,
                 label = "FLASH COMMAND (${match.engine.shortName.uppercase()})",
@@ -461,7 +630,6 @@ private fun ExactMatchCard(
                 onCopy = { onCopyCommand(match.rescueCommand, "Rescue command") }
             )
 
-            // Life Saver Tips
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 match.lifeSaverTips.forEachIndexed { idx, tip ->
                     Text(
@@ -474,7 +642,6 @@ private fun ExactMatchCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Verified Official Links
             Text(
                 text = "Verified Official Sources",
                 style = MaterialTheme.typography.titleSmall,

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.BiosPaletteMode
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.RootEngine
 import com.example.data.model.UiDesignMode
@@ -20,6 +21,7 @@ data class StoredSettings(
     val designMode: UiDesignMode = UiDesignMode.MATERIAL3,
     val darkPref: MaterialDarkPref = MaterialDarkPref.DARK,
     val selectedEngine: RootEngine = RootEngine.MAGISK,
+    val biosPaletteMode: BiosPaletteMode = BiosPaletteMode.CLASSIC_BLUE,
     val completedStepIds: Set<String> = emptySet(),
     val bookmarkedCommandIds: Set<String> = emptySet(),
     val biosScanlinesEnabled: Boolean = true
@@ -31,6 +33,7 @@ class MaestroPreferences(private val context: Context) {
         val DESIGN_MODE = stringPreferencesKey("design_mode")
         val DARK_PREF = stringPreferencesKey("material_dark_pref")
         val ROOT_ENGINE = stringPreferencesKey("selected_root_engine")
+        val BIOS_PALETTE = stringPreferencesKey("bios_palette_mode")
         val COMPLETED_STEPS = stringSetPreferencesKey("completed_step_ids")
         val BOOKMARKED_CMDS = stringSetPreferencesKey("bookmarked_command_ids")
         val BIOS_SCANLINES = booleanPreferencesKey("bios_scanlines_enabled")
@@ -41,6 +44,7 @@ class MaestroPreferences(private val context: Context) {
             designMode = UiDesignMode.fromId(prefs[Keys.DESIGN_MODE]),
             darkPref = MaterialDarkPref.fromId(prefs[Keys.DARK_PREF]),
             selectedEngine = RootEngine.fromId(prefs[Keys.ROOT_ENGINE]),
+            biosPaletteMode = BiosPaletteMode.fromId(prefs[Keys.BIOS_PALETTE]),
             completedStepIds = prefs[Keys.COMPLETED_STEPS] ?: emptySet(),
             bookmarkedCommandIds = prefs[Keys.BOOKMARKED_CMDS] ?: emptySet(),
             biosScanlinesEnabled = prefs[Keys.BIOS_SCANLINES] ?: true
@@ -57,6 +61,10 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setRootEngine(engine: RootEngine) {
         context.maestroDataStore.edit { it[Keys.ROOT_ENGINE] = engine.id }
+    }
+
+    suspend fun setBiosPaletteMode(mode: BiosPaletteMode) {
+        context.maestroDataStore.edit { it[Keys.BIOS_PALETTE] = mode.id }
     }
 
     suspend fun setBiosScanlines(enabled: Boolean) {

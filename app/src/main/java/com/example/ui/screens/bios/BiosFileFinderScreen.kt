@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ImageAnalysisState
 import com.example.data.model.ReadinessStatus
 import com.example.data.model.RootEngine
+import com.example.data.model.WebLookupState
 import com.example.ui.components.BiosCommandBlock
 import com.example.ui.components.BiosDoubleDivider
 import com.example.ui.components.BiosFrameBox
@@ -37,6 +38,7 @@ import java.util.Locale
 fun BiosFileFinderScreen(
     state: MaestroUiState,
     onSelectEngine: (RootEngine) -> Unit,
+    onSearchRootWeb: () -> Unit,
     onPickImageFile: () -> Unit,
     onCopyCommand: (String, String) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -52,7 +54,7 @@ fun BiosFileFinderScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         BiosFrameBox(
-            title = "LIFE SAVER : EXACT FILE FINDER",
+            title = "ROOT FILE FINDER [WEB]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -88,6 +90,89 @@ fun BiosFileFinderScreen(
                                 color = if (selected) AwardBiosColors.VgaYellow else AwardBiosColors.VgaWhite,
                                 maxLines = 1
                             )
+                        }
+                    }
+                }
+
+                // Live Web Lookup Trigger & Status
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .border(1.dp, AwardBiosColors.VgaCyan)
+                        .background(AwardBiosColors.VgaDarkBlue)
+                        .clickable(onClick = onSearchRootWeb)
+                        .padding(horizontal = 8.dp)
+                        .testTag("bios_root_web_search"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "[ LIVE WEB SEARCH FOR EXACT FILE ]",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = AwardBiosColors.VgaCyan
+                    )
+                }
+
+                when (val web = state.rootWebLookup) {
+                    is WebLookupState.Idle -> Unit
+                    is WebLookupState.Loading -> {
+                        Text(
+                            text = "QUERYING GITHUB & FIRMWARE WEB...",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaYellow
+                        )
+                    }
+                    is WebLookupState.Ready -> {
+                        val d = web.data
+                        val clr = if (d.isOfflineFallback) AwardBiosColors.VgaYellow else AwardBiosColors.VgaGreen
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, clr)
+                                .background(AwardBiosColors.VgaDarkBlue)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (d.latestEngineVersion != null) {
+                                Text(
+                                    text = "LIVE ${d.engine.displayName.uppercase()} RELEASE: ${d.latestEngineVersion}",
+                                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                    color = clr
+                                )
+                            }
+                            Text(
+                                text = d.statusSummary,
+                                style = BiosTextStyles.BodyCompact,
+                                color = AwardBiosColors.VgaWhite
+                            )
+                        }
+                        d.webSearchLinks.forEach { link ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .border(1.dp, AwardBiosColors.VgaCyan)
+                                    .background(AwardBiosColors.VgaDarkBlue)
+                                    .clickable { onOpenUrl(link.url) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "► ${link.title}",
+                                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                    color = AwardBiosColors.VgaYellow,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "[WEB]",
+                                    style = BiosTextStyles.BodyCompact,
+                                    color = AwardBiosColors.VgaCyan
+                                )
+                            }
                         }
                     }
                 }

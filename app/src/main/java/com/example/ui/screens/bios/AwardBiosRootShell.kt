@@ -24,12 +24,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BiosPaletteMode
 import com.example.data.model.BiosScreen
 import com.example.data.model.UiDesignMode
+import androidx.compose.foundation.Canvas
 import com.example.ui.components.BiosCrtOverlay
 import com.example.ui.components.BiosDoubleDivider
 import com.example.ui.components.BiosFrameBox
@@ -44,7 +49,8 @@ fun AwardBiosRootShell(
     state: MaestroUiState,
     viewModel: MaestroViewModel,
     snackbarHostState: SnackbarHostState,
-    onPickImageFile: () -> Unit
+    onPickImageFile: () -> Unit,
+    onPickModuleZip: () -> Unit
 ) {
     val canGoBack = state.activeBiosScreen != BiosScreen.MAIN_MENU || state.showBiosHelpDialog
     BackHandler(enabled = canGoBack) {
@@ -94,12 +100,49 @@ fun AwardBiosRootShell(
                         onResetProgress = viewModel::resetProgress,
                         onSwitchDesign = viewModel::setDesignMode
                     )
-                    BiosScreen.FILE_FINDER -> BiosFileFinderScreen(
+                    BiosScreen.ROOT_MANAGER -> BiosRootManagerScreen(
                         state = state,
-                        onSelectEngine = viewModel::selectRootEngine,
+                        onCheckRoot = viewModel::checkRootAccess,
+                        onRefreshModules = viewModel::refreshInstalledModules,
+                        onToggleModuleDisabled = viewModel::toggleInstalledModuleDisabled,
+                        onRunShellCommand = viewModel::runShellCommand,
+                        onPowerAction = viewModel::executePowerAction,
+                        onPickModuleZip = onPickModuleZip,
+                        onInstallInspectedZip = viewModel::installInspectedModuleZip,
+                        onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) }
+                    )
+                    BiosScreen.MODULE_STORE -> BiosModuleStoreScreen(
+                        state = state,
+                        onSelectCategory = viewModel::selectModuleCategory,
+                        onRefresh = { viewModel.loadModuleStore(forceRefresh = true) },
+                        onDownloadModule = viewModel::downloadModuleZip,
+                        onCopyUrl = viewModel::copyCommand,
+                        onOpenUrl = viewModel::openExternalUrl
+                    )
+                    BiosScreen.LIFE_SAVER_MENU -> BiosLifeSaverMenuScreen(
+                        state = state,
+                        onOpenRootFinder = { viewModel.navigateBios(BiosScreen.FILE_FINDER) },
+                        onOpenTwrpFinder = { viewModel.navigateBios(BiosScreen.TWRP_FINDER) }
+                    )
+                    BiosScreen.FILE_FINDER -> BiosLineageFinderScreen(
+                        state = state,
+                        onSearchLineage = viewModel::runLineageWebLookup,
                         onPickImageFile = onPickImageFile,
                         onCopyCommand = viewModel::copyCommand,
                         onOpenUrl = viewModel::openExternalUrl
+                    )
+                    BiosScreen.TWRP_FINDER -> BiosTwrpFinderScreen(
+                        state = state,
+                        onSearchTwrp = viewModel::runTwrpWebLookup,
+                        onCopyCommand = viewModel::copyCommand,
+                        onOpenUrl = viewModel::openExternalUrl
+                    )
+                    BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
+                        state = state,
+                        onSelectPalette = viewModel::setBiosPaletteMode,
+                        onToggleScanlines = viewModel::toggleBiosScanlines,
+                        onRunBench = viewModel::runCpuHashBench,
+                        onUnlockDevFlag = viewModel::unlockDevFlag
                     )
                     BiosScreen.DEVICE_INFO -> BiosDeviceInfoScreen(
                         state = state,
@@ -194,7 +237,7 @@ fun AwardBiosRootShell(
                             color = AwardBiosColors.VgaCyan
                         )
                         Text(
-                            text = "NOTE: Educational guide & read-only inspector only. No files are flashed and root is never executed.",
+                            text = "NOTE: Live su & GitHub Module Store enabled. Root actions require an already-rooted device (Magisk/KernelSU/APatch).",
                             style = BiosTextStyles.BodyCompact,
                             color = AwardBiosColors.VgaLightGray
                         )
@@ -218,6 +261,18 @@ fun AwardBiosRootShell(
                         }
                     }
                 }
+            }
+        }
+
+        // Optional experimental CRT Phosphor tint (controlled from Unnecessary Features Lab)
+        if (state.biosPaletteMode != BiosPaletteMode.CLASSIC_BLUE) {
+            val tintColor = when (state.biosPaletteMode) {
+                BiosPaletteMode.PHOSPHOR_GREEN -> Color(0xFF10B981).copy(alpha = 0.24f)
+                BiosPaletteMode.AMBER_CRT -> Color(0xFFF59E0B).copy(alpha = 0.26f)
+                BiosPaletteMode.CLASSIC_BLUE -> Color.Transparent
+            }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(color = tintColor, style = Fill, blendMode = BlendMode.Color)
             }
         }
 

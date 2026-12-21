@@ -12,7 +12,11 @@
     <string name="nav_help">Help</string>
     <string name="copied_to_clipboard">Command copied to clipboard</string>
     <string name="progress_reset_message">Checklist progress cleared</string>
-    <string name="disclaimer_banner">Educational guide only. This app does not modify your device or execute root commands.</string>
+    <string name="disclaimer_banner">Live su shell &amp; GitHub Module Store enabled. Root actions require an already-rooted device (Magisk, KernelSU, or APatch).</string>
     <string name="hero_image_desc">Illustration of layered systemless partition architecture</string>
     <string name="arch_image_desc">Stacked translucent layers representing non-destructive systemless rooting</string>
+    <string name="about_rooting_maestro_title">About Rooting Maestro</string>
+    <string name="about_rooting_maestro_subtitle">Root Manager &amp; Web Module Store • Material 3 Edition</string>
+    <string name="about_rooting_maestro_body">Rooting Maestro combines a real Android root manager front-end, a live GitHub-powered Module Store with direct .zip download links, the 8-step Systemless Root walkthrough, the Life Saver LineageOS and TWRP Web lookup suite, and the Unnecessary Features experimental lab — switchable anytime between Material 3 and classic Award Modular BIOS.</string>
+    <string name="about_rooting_maestro_note">Live su commands, /data/adb/modules toggles, power controls, and CLI module installs run directly when uid=0 is granted by Magisk, KernelSU, or APatch. Without existing root, browsing and downloading modules from GitHub still works normally.</string>
 </resources>
