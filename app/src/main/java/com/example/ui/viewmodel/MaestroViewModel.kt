@@ -176,7 +176,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         steps = DeviceAwareGuideEngine.tailorSteps(report, updatedMatch, stored.selectedEngine),
                         completedStepIds = stored.completedStepIds,
                         bookmarkedCommandIds = stored.bookmarkedCommandIds,
-                        biosScanlinesEnabled = stored.biosScanlinesEnabled
+                        biosScanlinesEnabled = stored.biosScanlinesEnabled,
+                        devFlagUnlocked = stored.devFlagUnlocked
                     )
                 }
             }
@@ -363,13 +364,24 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         if (!_uiState.value.devFlagUnlocked) {
             _uiState.update { it.copy(devFlagUnlocked = true) }
             viewModelScope.launch {
-                _events.emit(MaestroUiEvent.ShowMessage("SECRET LAB FLAG: MAESTRO_DEV=1"))
+                preferences.setDevFlagUnlocked(true)
+                _events.emit(MaestroUiEvent.ShowMessage("SECRET LAB UNLOCKED: MAESTRO_DEV=1"))
+            }
+        }
+    }
+
+    fun lockDevFlag() {
+        if (_uiState.value.devFlagUnlocked) {
+            _uiState.update { it.copy(devFlagUnlocked = false, benchRunning = false) }
+            viewModelScope.launch {
+                preferences.setDevFlagUnlocked(false)
+                _events.emit(MaestroUiEvent.ShowMessage("LAB LOCKED: MAESTRO_DEV=0"))
             }
         }
     }
 
     fun runCpuHashBench() {
-        if (_uiState.value.benchRunning) return
+        if (!_uiState.value.devFlagUnlocked || _uiState.value.benchRunning) return
         _uiState.update { it.copy(benchRunning = true) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.Default) {

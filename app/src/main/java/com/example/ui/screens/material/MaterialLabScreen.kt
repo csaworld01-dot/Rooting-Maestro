@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Science
@@ -66,6 +67,7 @@ fun MaterialLabScreen(
     onToggleScanlines: () -> Unit,
     onRunCpuBench: () -> Unit,
     onUnlockDevFlag: () -> Unit,
+    onLockDevFlag: () -> Unit,
     onCopyText: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -180,8 +182,13 @@ fun MaterialLabScreen(
                             }
                             Surface(
                                 onClick = {
-                                    easterTaps++
-                                    if (easterTaps >= 7) onUnlockDevFlag()
+                                    if (!state.devFlagUnlocked) {
+                                        easterTaps++
+                                        if (easterTaps >= 7) {
+                                            easterTaps = 0
+                                            onUnlockDevFlag()
+                                        }
+                                    }
                                 },
                                 shape = RoundedCornerShape(8.dp),
                                 color = if (state.devFlagUnlocked) MaterialTheme.colorScheme.primaryContainer
@@ -189,30 +196,51 @@ fun MaterialLabScreen(
                                 modifier = Modifier.testTag("lab_secret_badge")
                             ) {
                                 Text(
-                                    text = if (state.devFlagUnlocked) "DEV=1" else "v0.9-LAB",
+                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.1.1-LAB",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = if (state.devFlagUnlocked) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp)
                                 )
                             }
                         }
                         Text(
-                            text = if (state.devFlagUnlocked) {
-                                "Developer easter egg unlocked! All experimental utilities are live below."
-                            } else {
-                                "Playground for test utilities, BIOS CRT phosphor modes, sandbox probes, and benchmarks. (Psst: try tapping the lab badge.)"
+                            text = when {
+                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 8 experimental test features are unlocked below."
+                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.1.1-LAB to unlock."
+                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.1.1-LAB badge 7 times to unlock."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (state.devFlagUnlocked) {
+                            OutlinedButton(
+                                onClick = {
+                                    easterTaps = 0
+                                    onLockDevFlag()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("lab_lock_button")
+                            ) {
+                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Re-lock Lab (Set MAESTRO_DEV=0)")
+                            }
+                        }
                     }
                 }
             }
 
+            if (!state.devFlagUnlocked) {
+                item {
+                    LockedLabVaultCard()
+                }
+            } else {
             // Lab 1: Award BIOS CRT Phosphor Palette Overdrive
             item {
                 Card(
@@ -518,8 +546,86 @@ fun MaterialLabScreen(
             item {
                 HeapTelemetryLabCard()
             }
+            }
 
             item { Spacer(Modifier.height(14.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun LockedLabVaultCard() {
+    val lockedModules = listOf(
+        "BIOS CRT Phosphor Mode & Scanlines",
+        "POST Boot Dry-Run Simulator",
+        "CPU SHA-256 Stress Pulse",
+        "Quick SHA-256 String Hasher",
+        "Sandbox & Build Diagnostic Dump",
+        "CSPRNG & Shannon Entropy Radar",
+        "Live Read-Only getprop Radar",
+        "JVM Heap & GC Telemetry Pulse"
+    )
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("lab_locked_vault_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = "Lab features locked",
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column {
+                    Text(
+                        text = "Experimental Vault Locked",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "MAESTRO_DEV=0  •  8 test features disabled",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+            }
+            lockedModules.forEach { name ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }

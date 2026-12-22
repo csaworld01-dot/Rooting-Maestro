@@ -311,6 +311,7 @@ fun MaterialMaestroApp(
                                 onToggleScanlines = viewModel::toggleBiosScanlines,
                                 onRunCpuBench = viewModel::runCpuHashBench,
                                 onUnlockDevFlag = viewModel::unlockDevFlag,
+                                onLockDevFlag = viewModel::lockDevFlag,
                                 onCopyText = viewModel::copyCommand
                             )
                             MaterialTab.HELP -> MaterialHelpScreen(
