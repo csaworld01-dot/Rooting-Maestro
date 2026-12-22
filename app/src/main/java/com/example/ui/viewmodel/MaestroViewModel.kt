@@ -12,6 +12,7 @@ import com.example.data.model.CpuBenchResult
 import com.example.data.model.DeviceReadinessReport
 import com.example.data.model.ExactFlashMatch
 import com.example.data.model.GuideStep
+import com.example.data.model.GuideWebMatchResult
 import com.example.data.model.ImageAnalysisState
 import com.example.data.model.InstalledModule
 import com.example.data.model.LifeSaverSection
@@ -38,6 +39,7 @@ import com.example.data.model.UiDesignMode
 import com.example.data.model.WebLookupState
 import com.example.data.preferences.MaestroPreferences
 import com.example.data.repository.BootImageAnalyzer
+import com.example.data.repository.DeviceAwareGuideEngine
 import com.example.data.repository.DeviceInfoProvider
 import com.example.data.repository.ExactFileMatcher
 import com.example.data.repository.GuideContentRepository
@@ -86,6 +88,7 @@ data class MaestroUiState(
     val lineageWebLookup: WebLookupState<LineageWebLookupResult> = WebLookupState.Idle,
     val rootWebLookup: WebLookupState<RootWebLookupResult> = WebLookupState.Idle,
     val twrpWebLookup: WebLookupState<TwrpWebLookupResult> = WebLookupState.Idle,
+    val guideWebLookup: WebLookupState<GuideWebMatchResult> = WebLookupState.Idle,
     val imageAnalysisState: ImageAnalysisState = ImageAnalysisState.Idle,
     val benchRunning: Boolean = false,
     val benchResult: CpuBenchResult? = null,
@@ -141,10 +144,12 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private val maestroSuEngine = MaestroSuEngine(application.applicationContext)
 
     private val initialReport = deviceInfoProvider.inspectDevice()
+    private val initialMatch = ExactFileMatcher.match(initialReport, RootEngine.MAGISK)
     private val _uiState = MutableStateFlow(
         MaestroUiState(
             deviceReport = initialReport,
-            exactMatch = ExactFileMatcher.match(initialReport, RootEngine.MAGISK)
+            exactMatch = initialMatch,
+            steps = DeviceAwareGuideEngine.tailorSteps(initialReport, initialMatch, RootEngine.MAGISK)
         )
     )
     val uiState: StateFlow<MaestroUiState> = _uiState.asStateFlow()
@@ -161,12 +166,14 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             preferences.settingsFlow.collect { stored ->
                 _uiState.update { state ->
                     val report = state.deviceReport
+                    val updatedMatch = report?.let { ExactFileMatcher.match(it, stored.selectedEngine) }
                     state.copy(
                         designMode = stored.designMode,
                         darkPref = stored.darkPref,
                         selectedEngine = stored.selectedEngine,
                         biosPaletteMode = stored.biosPaletteMode,
-                        exactMatch = report?.let { ExactFileMatcher.match(it, stored.selectedEngine) },
+                        exactMatch = updatedMatch,
+                        steps = DeviceAwareGuideEngine.tailorSteps(report, updatedMatch, stored.selectedEngine),
                         completedStepIds = stored.completedStepIds,
                         bookmarkedCommandIds = stored.bookmarkedCommandIds,
                         biosScanlinesEnabled = stored.biosScanlinesEnabled
@@ -207,6 +214,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             loadModuleStore()
         } else if (tab == MaterialTab.ROOT && _uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
             checkRootAccess()
+        } else if (tab == MaterialTab.GUIDE && _uiState.value.guideWebLookup is WebLookupState.Idle) {
+            runGuideWebLookup()
         }
     }
 
@@ -275,10 +284,16 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             state.copy(
                 selectedEngine = engine,
                 exactMatch = updatedMatch,
-                rootWebLookup = WebLookupState.Idle
+                steps = DeviceAwareGuideEngine.tailorSteps(state.deviceReport, updatedMatch, engine),
+                rootWebLookup = WebLookupState.Idle,
+                guideWebLookup = WebLookupState.Idle
             )
         }
         viewModelScope.launch { preferences.setRootEngine(engine) }
+        val st = _uiState.value
+        if (st.activeMaterialTab == MaterialTab.GUIDE || st.activeBiosScreen == BiosScreen.GUIDE_LIST) {
+            runGuideWebLookup()
+        }
     }
 
     fun selectLifeSaverSection(section: LifeSaverSection) {
@@ -326,6 +341,16 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val result = WebLookupService.searchTwrpOnWeb(report)
             _uiState.update { it.copy(twrpWebLookup = WebLookupState.Ready(result)) }
+        }
+    }
+
+    fun runGuideWebLookup() {
+        val st = _uiState.value
+        val report = st.deviceReport ?: return
+        _uiState.update { it.copy(guideWebLookup = WebLookupState.Loading) }
+        viewModelScope.launch {
+            val result = DeviceAwareGuideEngine.searchBestGuideOnWeb(report, st.exactMatch, st.selectedEngine)
+            _uiState.update { it.copy(guideWebLookup = WebLookupState.Ready(result)) }
         }
     }
 
@@ -403,13 +428,16 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     fun refreshDeviceInfo() {
         val fresh = deviceInfoProvider.inspectDevice()
         _uiState.update { state ->
+            val updatedMatch = ExactFileMatcher.match(fresh, state.selectedEngine)
             state.copy(
                 deviceReport = fresh,
-                exactMatch = ExactFileMatcher.match(fresh, state.selectedEngine)
+                exactMatch = updatedMatch,
+                steps = DeviceAwareGuideEngine.tailorSteps(fresh, updatedMatch, state.selectedEngine),
+                guideWebLookup = WebLookupState.Idle
             )
         }
         viewModelScope.launch {
-            _events.emit(MaestroUiEvent.ShowMessage("Device telemetry & match refreshed"))
+            _events.emit(MaestroUiEvent.ShowMessage("Device telemetry & tailored guide refreshed"))
         }
     }
 
@@ -430,6 +458,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             loadModuleStore()
         } else if (screen == BiosScreen.ROOT_MANAGER && _uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
             checkRootAccess()
+        } else if (screen == BiosScreen.GUIDE_LIST && _uiState.value.guideWebLookup is WebLookupState.Idle) {
+            runGuideWebLookup()
         }
     }
 

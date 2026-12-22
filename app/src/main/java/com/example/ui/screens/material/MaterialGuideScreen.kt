@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.GuideStep
+import com.example.data.model.RootEngine
 import com.example.data.model.RootPhase
 import com.example.ui.components.RiskBadge
 import com.example.ui.components.TerminalCommandBox
@@ -64,6 +65,10 @@ import com.example.ui.viewmodel.MaestroUiState
 @Composable
 fun MaterialGuideScreen(
     state: MaestroUiState,
+    onSelectEngine: (RootEngine) -> Unit,
+    onSearchGuideWeb: () -> Unit,
+    onRefreshDevice: () -> Unit,
+    onOpenUrl: (String) -> Unit,
     onToggleExpand: (String) -> Unit,
     onToggleComplete: (String) -> Unit,
     onCopyCommand: (String, String) -> Unit,
@@ -87,6 +92,16 @@ fun MaterialGuideScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
+                MaterialGuideDeviceCard(
+                    state = state,
+                    onSelectEngine = onSelectEngine,
+                    onSearchGuideWeb = onSearchGuideWeb,
+                    onRefreshDevice = onRefreshDevice,
+                    onOpenUrl = onOpenUrl
+                )
+            }
+
+            item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -103,7 +118,7 @@ fun MaterialGuideScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Systemless Root Walkthrough",
+                                    text = "${state.selectedEngine.displayName} Guide for ${state.deviceReport?.model ?: "Device"}",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )

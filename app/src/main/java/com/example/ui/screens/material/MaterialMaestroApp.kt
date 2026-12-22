@@ -296,6 +296,10 @@ fun MaterialMaestroApp(
                             )
                             MaterialTab.GUIDE -> MaterialGuideScreen(
                                 state = state,
+                                onSelectEngine = viewModel::selectRootEngine,
+                                onSearchGuideWeb = viewModel::runGuideWebLookup,
+                                onRefreshDevice = viewModel::refreshDeviceInfo,
+                                onOpenUrl = viewModel::openExternalUrl,
                                 onToggleExpand = viewModel::toggleExpandedStep,
                                 onToggleComplete = viewModel::toggleStepCompleted,
                                 onCopyCommand = viewModel::copyCommand,

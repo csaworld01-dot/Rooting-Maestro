@@ -305,6 +305,27 @@ data class TwrpWebLookupResult(
     val searchLinks: List<OfficialSourceLink>
 )
 
+data class GuideWebMatchResult(
+    val checkedAtMs: Long,
+    val deviceSummary: String,
+    val codename: String,
+    val androidVersion: String,
+    val buildId: String,
+    val firmwareVersion: String,
+    val kernelRelease: String,
+    val detectedKmi: String?,
+    val recommendedEngine: RootEngine,
+    val oemFamily: String,
+    val targetPartition: String,
+    val flashMethod: String,
+    val latestReleaseTag: String?,
+    val latestReleaseUrl: String,
+    val officialDocsUrl: String,
+    val statusSummary: String,
+    val isOfflineFallback: Boolean,
+    val links: List<OfficialSourceLink>
+)
+
 sealed interface WebLookupState<out T> {
     data object Idle : WebLookupState<Nothing>
     data object Loading : WebLookupState<Nothing>

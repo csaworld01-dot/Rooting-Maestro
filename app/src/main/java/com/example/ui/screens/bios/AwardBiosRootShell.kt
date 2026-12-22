@@ -159,6 +159,9 @@ fun AwardBiosRootShell(
                     )
                     BiosScreen.GUIDE_LIST -> BiosGuideListScreen(
                         state = state,
+                        onSelectEngine = viewModel::selectRootEngine,
+                        onSearchGuideWeb = viewModel::runGuideWebLookup,
+                        onOpenUrl = viewModel::openExternalUrl,
                         onOpenStep = viewModel::openBiosStepDetail
                     )
                     BiosScreen.GUIDE_DETAIL -> BiosGuideDetailScreen(
