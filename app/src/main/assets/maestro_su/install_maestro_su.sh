@@ -129,6 +129,7 @@ if ! "$MAESTRO_SU" --status >/dev/null 2>&1; then
   else
     "$MAESTRO_SU" --daemon </dev/null >>"$LOG_FILE" 2>&1 &
   fi
+  echo "$!" > "$MAESTRO_HOME/maestrod.pid" 2>/dev/null || true
 fi
 
 # 2) Ensure /sbin/maestro-su and /sbin/su point to maestro-su (not Magisk)
@@ -146,8 +147,13 @@ if [ -d /sbin ]; then
         ;;
     esac
   fi
-  rm -f /sbin/su 2>/dev/null && ln -sf "$MAESTRO_SU" /sbin/su 2>/dev/null || \
+  # Atomic symlink swap so /sbin/su is never left deleted if ln fails
+  if ln -sf "$MAESTRO_SU" /sbin/su.maestro_tmp 2>/dev/null && mv -f /sbin/su.maestro_tmp /sbin/su 2>/dev/null; then
+    :
+  else
+    rm -f /sbin/su.maestro_tmp 2>/dev/null || true
     mount --bind "$MAESTRO_SU" /sbin/su 2>/dev/null || true
+  fi
 fi
 
 # 3) Mask any remaining PATH su binaries (bind-mount fallback without deleting stock files)
@@ -185,7 +191,11 @@ if [ -f "$BACKUP_DIR/sbin_su.target" ]; then
 elif [ -e /sbin/magisk ]; then
   rm -f /sbin/su 2>/dev/null && ln -sf /sbin/magisk /sbin/su 2>/dev/null || true
 fi
-pkill -f "maestro-su --daemon" 2>/dev/null || true
+if [ -f /data/adb/maestro/maestrod.pid ]; then
+  kill "$(cat /data/adb/maestro/maestrod.pid 2>/dev/null)" 2>/dev/null || true
+  rm -f /data/adb/maestro/maestrod.pid 2>/dev/null || true
+fi
+pkill -f "[m]aestro-su --daemon" 2>/dev/null || true
 echo "Restored previous su handler."
 EOF
 chmod 755 "$BIN_DIR/restore-magisk-su.sh"
@@ -194,7 +204,11 @@ chmod 755 "$BIN_DIR/restore-magisk-su.sh"
 if [ -x "$MAESTRO_SU" ]; then
   # Stop any older daemon version so v1.3.6 takes over the socket cleanly
   if [ -n "${1:-}" ]; then
-    pkill -f "maestro-su --daemon" 2>/dev/null || true
+    if [ -f "$MAESTRO_HOME/maestrod.pid" ]; then
+      kill "$(cat "$MAESTRO_HOME/maestrod.pid" 2>/dev/null)" 2>/dev/null || true
+      rm -f "$MAESTRO_HOME/maestrod.pid" 2>/dev/null || true
+    fi
+    pkill -f "[m]aestro-su --daemon" 2>/dev/null || true
     sleep 1
   fi
 

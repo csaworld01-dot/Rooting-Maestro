@@ -697,6 +697,10 @@ static int run_daemon(void) {
         worker = fork();
         if (worker == 0) {
             close(srv);
+            /* Parent ignores SIGCHLD to reap workers, but each worker MUST restore
+             * SIG_DFL so waitpid() in exec_and_stream() & launch_prompt_ui() returns
+             * the real child exit code instead of failing with ECHILD (exit 1). */
+            signal(SIGCHLD, SIG_DFL);
             handle_client(cfd);
             _exit(0);
         }
@@ -783,11 +787,27 @@ static int run_client(const char *cmd, int probe_only) {
     return exit_code;
 }
 
+static int is_daemon_online(void) {
+    int fd;
+    struct sockaddr_un addr;
+    int addr_len;
+    int ok = 0;
+
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    addr_len = make_abstract_addr(&addr);
+    if (addr_len >= 0 && connect(fd, (struct sockaddr *)&addr, (socklen_t)addr_len) == 0) {
+        ok = 1;
+    }
+    close(fd);
+    return ok;
+}
+
 static int run_takeover_check(void) {
     char sbin_link[PATH_MAX];
     char resolved[PATH_MAX];
     ssize_t n;
-    int daemon_ok = (run_client("", 1) == 0) ? 1 : 0;
+    int daemon_ok = is_daemon_online();
     int sbin_is_maestro = 0;
     int boot_ok = (access(MAESTRO_BOOT_SCRIPT, X_OK) == 0 || access(MAESTRO_POSTFS_SCRIPT, X_OK) == 0) ? 1 : 0;
     char mgr_uid_buf[64];
