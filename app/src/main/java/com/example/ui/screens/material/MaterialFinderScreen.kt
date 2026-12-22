@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
@@ -112,7 +113,7 @@ fun MaterialFinderScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Pick a Web-powered finder matched to ${report?.manufacturer ?: "your"} ${report?.model ?: "device"} (${report?.deviceCode ?: "codename"})",
+                            text = "Pick a finder or rescue tool matched to ${report?.manufacturer ?: "your"} ${report?.model ?: "device"} (${report?.deviceCode ?: "codename"})",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -144,6 +145,20 @@ fun MaterialFinderScreen(
                         accent = MaterialTheme.colorScheme.secondary,
                         onClick = { onSelectSection(LifeSaverSection.TWRP_FINDER) },
                         modifier = Modifier.testTag("lifesaver_card_twrp")
+                    )
+                }
+
+                // Feature 3: Bootloop & Unbrick Rescue Kit (Live getprop + Fastboot Builder)
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 3 • UNBRICK KIT (LOCAL)",
+                        title = "Bootloop & Unbrick Rescue",
+                        subtitle = "Reads live A/B slot, dynamic partition & AVB state via getprop, builds copyable Fastboot/ADB rescue commands, tracks a pre-flash safety checklist & links OEM stock firmware.",
+                        pillText = "getprop • fastboot set_active • stock restore",
+                        icon = Icons.Filled.HealthAndSafety,
+                        accent = MaterialTheme.colorScheme.tertiary,
+                        onClick = { onSelectSection(LifeSaverSection.RESCUE_KIT) },
+                        modifier = Modifier.testTag("lifesaver_card_rescue")
                     )
                 }
 
@@ -234,7 +249,11 @@ fun MaterialFinderScreen(
                                 )
                             }
                         }
-                        listOf(LifeSaverSection.LINEAGE_FINDER, LifeSaverSection.TWRP_FINDER).forEach { sec ->
+                        listOf(
+                            LifeSaverSection.LINEAGE_FINDER,
+                            LifeSaverSection.TWRP_FINDER,
+                            LifeSaverSection.RESCUE_KIT
+                        ).forEach { sec ->
                             val selected = state.lifeSaverSection == sec
                             Surface(
                                 onClick = { onSelectSection(sec) },
@@ -251,16 +270,17 @@ fun MaterialFinderScreen(
                                     .testTag("lifesaver_switch_${sec.name.lowercase()}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
+                                    modifier = Modifier.padding(vertical = 14.dp, horizontal = 4.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = sec.label,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = if (selected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -387,7 +407,7 @@ fun MaterialFinderScreen(
                             }
                         }
                     }
-                } else {
+                } else if (state.lifeSaverSection == LifeSaverSection.TWRP_FINDER) {
                     // Feature 2: TWRP Recovery Finder (Live Web)
                     item {
                         MaterialTwrpFinderSection(
@@ -396,6 +416,15 @@ fun MaterialFinderScreen(
                             androidVersion = report?.androidVersion ?: "?",
                             twrpState = state.twrpWebLookup,
                             onSearchTwrp = onSearchTwrpWeb,
+                            onCopyCommand = onCopyCommand,
+                            onOpenUrl = onOpenUrl
+                        )
+                    }
+                } else {
+                    // Feature 3: Bootloop & Unbrick Rescue Kit (Local getprop + Fastboot Builder)
+                    item {
+                        MaterialRescueKitSection(
+                            report = report,
                             onCopyCommand = onCopyCommand,
                             onOpenUrl = onOpenUrl
                         )

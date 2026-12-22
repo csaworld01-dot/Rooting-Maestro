@@ -290,7 +290,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             LifeSaverSection.TWRP_FINDER -> if (_uiState.value.twrpWebLookup is WebLookupState.Idle) {
                 runTwrpWebLookup()
             }
-            LifeSaverSection.MENU -> Unit
+            LifeSaverSection.MENU, LifeSaverSection.RESCUE_KIT -> Unit
         }
     }
 
@@ -454,7 +454,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         return when (state.activeBiosScreen) {
             BiosScreen.MAIN_MENU -> false
-            BiosScreen.FILE_FINDER, BiosScreen.TWRP_FINDER -> {
+            BiosScreen.FILE_FINDER, BiosScreen.TWRP_FINDER, BiosScreen.RESCUE_KIT -> {
                 _uiState.update { it.copy(activeBiosScreen = BiosScreen.LIFE_SAVER_MENU) }
                 true
             }

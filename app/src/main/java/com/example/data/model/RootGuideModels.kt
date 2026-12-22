@@ -233,7 +233,8 @@ sealed interface ImageAnalysisState {
 enum class LifeSaverSection(val label: String) {
     MENU("Menu"),
     LINEAGE_FINDER("LineageOS"),
-    TWRP_FINDER("TWRP")
+    TWRP_FINDER("TWRP"),
+    RESCUE_KIT("Rescue")
 }
 
 data class LineageBuildInfo(
@@ -345,6 +346,7 @@ enum class BiosScreen {
     LIFE_SAVER_MENU,
     FILE_FINDER,
     TWRP_FINDER,
+    RESCUE_KIT,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,

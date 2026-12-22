@@ -37,6 +37,7 @@ fun BiosLifeSaverMenuScreen(
     state: MaestroUiState,
     onOpenRootFinder: () -> Unit,
     onOpenTwrpFinder: () -> Unit,
+    onOpenRescueKit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -46,7 +47,7 @@ fun BiosLifeSaverMenuScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "LIFE SAVER MENU [2 TOOLS]",
+            title = "LIFE SAVER MENU [3 TOOLS]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -54,7 +55,7 @@ fun BiosLifeSaverMenuScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Select Web-assisted finder for ${state.deviceReport?.manufacturer ?: "Android"} ${state.deviceReport?.model ?: "Device"}:",
+                    text = "Select recovery or finder tool for ${state.deviceReport?.manufacturer ?: "Android"} ${state.deviceReport?.model ?: "Device"}:",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaLightGray
                 )
@@ -85,6 +86,22 @@ fun BiosLifeSaverMenuScreen(
                 )
                 Text(
                     text = "   Checks dl.twrp.me live for codename '${state.deviceReport?.deviceCode ?: "device"}' + install cmds & XDA search.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "3. Bootloop & Unbrick Kit",
+                    rightTag = "[RESCUE]",
+                    selected = false,
+                    onClick = onOpenRescueKit,
+                    labelColor = AwardBiosColors.VgaYellow,
+                    modifier = Modifier.testTag("bios_lifesaver_rescue")
+                )
+                Text(
+                    text = "   Live getprop slot/AVB probe, Fastboot rescue command builder, checklist & OEM stock firmware links.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )

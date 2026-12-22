@@ -116,6 +116,7 @@ fun MaterialMaestroApp(
                                     LifeSaverSection.MENU -> "Life Saver"
                                     LifeSaverSection.LINEAGE_FINDER -> "LineageOS Finder"
                                     LifeSaverSection.TWRP_FINDER -> "TWRP Finder"
+                                    LifeSaverSection.RESCUE_KIT -> "Rescue Kit"
                                 }
                                 MaterialTab.GUIDE -> "Systemless Guide"
                                 MaterialTab.LAB -> "Unnecessary Features"

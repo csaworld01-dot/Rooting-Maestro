@@ -125,7 +125,8 @@ fun AwardBiosRootShell(
                     BiosScreen.LIFE_SAVER_MENU -> BiosLifeSaverMenuScreen(
                         state = state,
                         onOpenRootFinder = { viewModel.navigateBios(BiosScreen.FILE_FINDER) },
-                        onOpenTwrpFinder = { viewModel.navigateBios(BiosScreen.TWRP_FINDER) }
+                        onOpenTwrpFinder = { viewModel.navigateBios(BiosScreen.TWRP_FINDER) },
+                        onOpenRescueKit = { viewModel.navigateBios(BiosScreen.RESCUE_KIT) }
                     )
                     BiosScreen.FILE_FINDER -> BiosLineageFinderScreen(
                         state = state,
@@ -137,6 +138,11 @@ fun AwardBiosRootShell(
                     BiosScreen.TWRP_FINDER -> BiosTwrpFinderScreen(
                         state = state,
                         onSearchTwrp = viewModel::runTwrpWebLookup,
+                        onCopyCommand = viewModel::copyCommand,
+                        onOpenUrl = viewModel::openExternalUrl
+                    )
+                    BiosScreen.RESCUE_KIT -> BiosRescueKitScreen(
+                        state = state,
                         onCopyCommand = viewModel::copyCommand,
                         onOpenUrl = viewModel::openExternalUrl
                     )
