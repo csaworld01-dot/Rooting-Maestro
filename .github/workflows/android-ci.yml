@@ -8,13 +8,45 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    name: Build Debug APK
+  build-maestro-su:
+    name: Build Standalone maestro-su Binaries
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Compile maestro-su (arm64-v8a & armeabi-v7a, API 24+)
+        run: |
+          NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_PATH" ]; then
+            echo "ERROR: Preinstalled Android NDK not found on runner." >&2
+            exit 1
+          fi
+          chmod +x native/maestro_su/build_ndk.sh
+          ANDROID_NDK_HOME="$NDK_PATH" ./native/maestro_su/build_ndk.sh
+
+      - name: Upload maestro-su binaries artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-su-standalone-binaries
+          path: native/maestro_su/out/*
+          if-no-files-found: error
+
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    needs: build-maestro-su
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download compiled maestro-su binaries into APK assets
+        uses: actions/download-artifact@v4
+        with:
+          name: maestro-su-standalone-binaries
+          path: app/src/main/assets/maestro_su
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -46,6 +78,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
+      - name: Verify bundled maestro-su assets
+        run: ls -la app/src/main/assets/maestro_su/
+
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
@@ -54,29 +89,4 @@ jobs:
         with:
           name: RootingMaestro-debug-apk
           path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-  build-maestro-su:
-    name: Build Standalone maestro-su Binaries
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Compile maestro-su (arm64-v8a & armeabi-v7a)
-        run: |
-          NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
-          if [ -z "$NDK_PATH" ]; then
-            echo "ERROR: Preinstalled Android NDK not found on runner." >&2
-            exit 1
-          fi
-          chmod +x native/maestro_su/build_ndk.sh
-          ANDROID_NDK_HOME="$NDK_PATH" ./native/maestro_su/build_ndk.sh
-
-      - name: Upload maestro-su binaries artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: maestro-su-standalone-binaries
-          path: native/maestro_su/out/*
           if-no-files-found: error

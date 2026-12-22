@@ -29,6 +29,13 @@ EOF
   chmod 600 "$POLICY_FILE"
 fi
 
+APP_UID="${2:-}"
+if [ -n "$APP_UID" ] && ! grep -q "^${APP_UID}=" "$POLICY_FILE" 2>/dev/null; then
+  echo "${APP_UID}=allow" >> "$POLICY_FILE"
+  chmod 600 "$POLICY_FILE"
+  echo "Authorized Rooting Maestro UID $APP_UID in $POLICY_FILE"
+fi
+
 # Create independent module installer helper (maestro-mod)
 cat > "$BIN_DIR/maestro-mod" << 'EOF'
 #!/system/bin/sh
@@ -62,12 +69,48 @@ echo "Installed standalone module '$MOD_ID' into $DEST"
 EOF
 chmod 755 "$BIN_DIR/maestro-mod"
 
-# If a compiled maestro-su ELF binary sits beside this script, install it
-if [ -f "$1" ]; then
-  cp "$1" "$BIN_DIR/maestro-su"
+# Install compiled maestro-su ELF binary if provided as $1
+if [ -n "${1:-}" ] && [ -f "$1" ]; then
+  cp -f "$1" "$BIN_DIR/maestro-su"
   chmod 755 "$BIN_DIR/maestro-su"
+  chcon u:object_r:system_file:s0 "$BIN_DIR/maestro-su" 2>/dev/null || true
   echo "Installed binary to $BIN_DIR/maestro-su"
 fi
 
-echo "Rooting Maestro standalone environment ready at $MAESTRO_HOME"
-ls -la "$MAESTRO_HOME"
+if [ -x "$BIN_DIR/maestro-su" ]; then
+  # Symlink into /sbin only if /sbin is writable (e.g. Magisk tmpfs on Android 7.x).
+  # Note: /sbin is ephemeral tmpfs and resets on reboot unless patched into boot.img ramdisk.
+  if [ -d /sbin ] && ln -sf "$BIN_DIR/maestro-su" /sbin/maestro-su 2>/dev/null; then
+    echo "Linked /sbin/maestro-su -> $BIN_DIR/maestro-su (until reboot; patch ramdisk for persistence)"
+  else
+    echo "NOTE: /sbin is read-only or unavailable. maestro-su remains at $BIN_DIR/maestro-su."
+  fi
+
+  # Start maestrod daemon detached if not already online
+  if "$BIN_DIR/maestro-su" --status >/dev/null 2>&1; then
+    echo "maestrod is already online (@maestro_su_daemon)."
+  else
+    if command -v setsid >/dev/null 2>&1; then
+      setsid "$BIN_DIR/maestro-su" --daemon </dev/null >>"$LOG_DIR/maestrod.log" 2>&1 &
+    elif command -v nohup >/dev/null 2>&1; then
+      nohup "$BIN_DIR/maestro-su" --daemon </dev/null >>"$LOG_DIR/maestrod.log" 2>&1 &
+    else
+      "$BIN_DIR/maestro-su" --daemon </dev/null >>"$LOG_DIR/maestrod.log" 2>&1 &
+    fi
+    sleep 1
+    if "$BIN_DIR/maestro-su" --status >/dev/null 2>&1; then
+      echo "maestrod STARTED and online (@maestro_su_daemon)."
+    else
+      echo "WARNING: maestrod failed to stay online. Check $LOG_DIR/maestrod.log"
+      tail -n 10 "$LOG_DIR/maestrod.log" 2>/dev/null || true
+    fi
+  fi
+else
+  echo "WARNING: No compiled maestro-su ELF binary is bundled in this APK."
+  echo "Only the maestro-mod shell helper was created in $BIN_DIR."
+  echo "Rebuild the APK via GitHub Actions CI (which embeds maestro-su-arm64-v8a / maestro-su-armeabi-v7a) or run build_ndk.sh and pass the binary to this script."
+fi
+
+echo "=== Contents of $BIN_DIR ==="
+ls -la "$BIN_DIR"
+

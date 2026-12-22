@@ -153,6 +153,25 @@ internal fun MaestroSuEngineCard(
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Text(
+                            text = if (b.binaryBundled) {
+                                "BINARY : BUNDLED (${b.binaryAssetName})"
+                            } else {
+                                "BINARY : NOT IN APK (needs CI/NDK build for ${b.deviceAbi})"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (b.binaryBundled) Color(0xFF10B981) else Color(0xFFF59E0B)
+                        )
+                        if (!b.binaryBundled && !b.binaryInstalledOnDevice) {
+                            Text(
+                                text = "Preview builds without NDK only install the maestro-mod helper into /data/adb/maestro/bin. Build via GitHub Actions CI to embed the API 24+ maestro-su binary, which installs into /data/adb/maestro/bin/maestro-su, links /sbin/maestro-su (while /sbin tmpfs is writable), and launches maestrod.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFF59E0B)
+                            )
+                        }
                     }
                 }
             }

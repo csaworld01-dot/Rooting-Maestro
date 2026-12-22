@@ -411,7 +411,11 @@ data class MaestroSuBundleInfo(
     val sourceBytes: Long,
     val sourceSha256: String,
     val installScriptSha256: String,
-    val environmentBootstrapped: Boolean
+    val environmentBootstrapped: Boolean,
+    val deviceAbi: String = "arm64-v8a",
+    val binaryAssetName: String? = null,
+    val binaryBundled: Boolean = false,
+    val binaryInstalledOnDevice: Boolean = false
 )
 
 data class MaestroSuPolicyEntry(

@@ -640,8 +640,13 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             maestroBundleInfo = bundle
                         )
                     }
-                    _events.emit(MaestroUiEvent.ShowMessage("Bootstrapped /data/adb/maestro environment!"))
-                    refreshMaestroPolicies()
+                    val toast = if (bundle.binaryBundled || bundle.binaryInstalledOnDevice) {
+                        "Bootstrapped /data/adb/maestro — re-checking maestro-su..."
+                    } else {
+                        "Created maestro-mod only (no compiled maestro-su binary in this APK)"
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage(toast))
+                    checkRootAccess()
                 },
                 onFailure = { err ->
                     _uiState.update {

@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.os.Build
+import android.os.Process
 import com.example.data.model.MaestroSuBundleInfo
 import com.example.data.model.MaestroSuPolicyEntry
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,9 @@ class MaestroSuEngine(private val context: Context) {
         val cBytes = readAssetBytes("maestro_su/maestro_su.c")
         val shBytes = readAssetBytes("maestro_su/install_maestro_su.sh")
         val envExists = runCatching { File(MAESTRO_HOME).exists() }.getOrDefault(false)
+        val matchedAsset = findMatchingBinaryAsset()
+        val deviceAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
+        val binOnDevice = MAESTRO_SU_PATHS.any { p -> runCatching { File(p).exists() }.getOrDefault(false) }
         MaestroSuBundleInfo(
             version = MAESTRO_VERSION,
             socketName = SOCKET_NAME,
@@ -43,8 +48,21 @@ class MaestroSuEngine(private val context: Context) {
             sourceBytes = cBytes.size.toLong(),
             sourceSha256 = sha256(cBytes),
             installScriptSha256 = sha256(shBytes),
-            environmentBootstrapped = envExists
+            environmentBootstrapped = envExists,
+            deviceAbi = deviceAbi,
+            binaryAssetName = matchedAsset,
+            binaryBundled = matchedAsset != null,
+            binaryInstalledOnDevice = binOnDevice
         )
+    }
+
+    private fun findMatchingBinaryAsset(): String? {
+        val assetFiles = runCatching { context.assets.list("maestro_su")?.toSet().orEmpty() }.getOrDefault(emptySet())
+        for (abi in Build.SUPPORTED_ABIS) {
+            val candidate = "maestro-su-$abi"
+            if (candidate in assetFiles) return candidate
+        }
+        return null
     }
 
     suspend fun readAssetText(assetPath: String): String = withContext(Dispatchers.IO) {
@@ -63,11 +81,26 @@ class MaestroSuEngine(private val context: Context) {
             return@withContext Result.failure(IllegalStateException("Bundled install_maestro_su.sh missing."))
         }
         val tmpScript = File(context.cacheDir, "install_maestro_su.sh")
+        val matchedAsset = findMatchingBinaryAsset()
+        val tmpBinary = if (matchedAsset != null) File(context.cacheDir, matchedAsset) else null
         return@withContext try {
             tmpScript.writeText(scriptText, Charsets.UTF_8)
             tmpScript.setReadable(true, false)
-            val escaped = tmpScript.absolutePath.replace("'", "'\\''")
-            val proc = ProcessBuilder(listOf(suPath, "-c", "sh '$escaped'")).start()
+            if (matchedAsset != null && tmpBinary != null) {
+                context.assets.open("maestro_su/$matchedAsset").use { input ->
+                    tmpBinary.outputStream().use { output -> input.copyTo(output) }
+                }
+                tmpBinary.setReadable(true, false)
+            }
+            val escapedScript = tmpScript.absolutePath.replace("'", "'\\''")
+            val binArg = tmpBinary?.absolutePath?.replace("'", "'\\''").orEmpty()
+            val appUid = Process.myUid()
+            val shellCmd = if (binArg.isNotEmpty()) {
+                "sh '$escapedScript' '$binArg' '$appUid'"
+            } else {
+                "sh '$escapedScript' '' '$appUid'"
+            }
+            val proc = ProcessBuilder(listOf(suPath, "-c", shellCmd)).start()
             val outBuf = StringBuilder()
             val errBuf = StringBuilder()
             val outThread = Thread {
@@ -76,7 +109,7 @@ class MaestroSuEngine(private val context: Context) {
             val errThread = Thread {
                 runCatching { errBuf.append(proc.errorStream.bufferedReader().use { it.readText() }) }
             }.apply { start() }
-            val ok = proc.waitForCompat(20L)
+            val ok = proc.waitForCompat(25L)
             if (!ok) {
                 proc.destroyCompat()
                 outThread.join(300)
@@ -97,6 +130,7 @@ class MaestroSuEngine(private val context: Context) {
             Result.failure(e)
         } finally {
             runCatching { tmpScript.delete() }
+            runCatching { tmpBinary?.delete() }
         }
     }
 

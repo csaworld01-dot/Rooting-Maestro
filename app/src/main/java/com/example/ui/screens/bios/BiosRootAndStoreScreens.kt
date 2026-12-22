@@ -230,6 +230,12 @@ fun BiosRootManagerScreen(
                         style = BiosTextStyles.BodyCompact,
                         color = AwardBiosColors.VgaLightGray
                     )
+                    Text(
+                        text = if (b.binaryBundled) "BINARY  : BUNDLED (${b.binaryAssetName})"
+                        else "BINARY  : NOT IN APK (CI/NDK needed for ${b.deviceAbi})",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = if (b.binaryBundled) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+                    )
                     if (isRooted) {
                         BiosActionBar(
                             label = if (state.maestroBootstrapRunning) "[ BOOTSTRAPPING... ]" else "[ BOOTSTRAP /data/adb/maestro ]",
