@@ -24,7 +24,10 @@ import com.example.data.model.MaterialTab
 import com.example.data.model.ModuleStoreCategory
 import com.example.data.model.ModuleStoreLoadState
 import com.example.data.model.ModuleZipState
+import com.example.data.model.PartitionBackupEntry
+import com.example.data.model.PartitionBlockEntry
 import com.example.data.model.PartitionInfo
+import com.example.data.model.PartitionVaultState
 import com.example.data.model.PowerAction
 import com.example.data.model.RootAccessState
 import com.example.data.model.RootEngine
@@ -49,6 +52,7 @@ import com.example.data.repository.GuideContentRepository
 import com.example.data.repository.LineageLookupService
 import com.example.data.repository.MaestroSuEngine
 import com.example.data.repository.ModuleStoreService
+import com.example.data.repository.PartitionVaultManager
 import com.example.data.repository.RootShellManager
 import com.example.data.repository.WebLookupService
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +124,9 @@ data class MaestroUiState(
     // Web Module Store state
     val moduleStoreCategory: ModuleStoreCategory = ModuleStoreCategory.ALL,
     val moduleStoreSearchQuery: String = "",
-    val moduleStoreState: ModuleStoreLoadState = ModuleStoreLoadState.Idle
+    val moduleStoreState: ModuleStoreLoadState = ModuleStoreLoadState.Idle,
+    // Life Saver Feature 4: Stock Partition Dumper & Vault
+    val partitionVaultState: PartitionVaultState = PartitionVaultState()
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -337,6 +343,16 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             LifeSaverSection.TWRP_FINDER -> if (_uiState.value.twrpWebLookup is WebLookupState.Idle) {
                 runTwrpWebLookup()
             }
+            LifeSaverSection.PARTITION_VAULT -> {
+                if (_uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
+                    checkRootAccess()
+                } else if (_uiState.value.rootAccess.status == RootStatusLevel.GRANTED &&
+                    _uiState.value.partitionVaultState.discoveredPartitions.isEmpty() &&
+                    !_uiState.value.partitionVaultState.isScanning
+                ) {
+                    scanPartitionVault()
+                }
+            }
             LifeSaverSection.MENU, LifeSaverSection.RESCUE_KIT -> Unit
         }
     }
@@ -507,6 +523,15 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 refreshSuperuserData()
             }
+        } else if (screen == BiosScreen.PARTITION_VAULT) {
+            if (_uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
+                checkRootAccess()
+            } else if (_uiState.value.rootAccess.status == RootStatusLevel.GRANTED &&
+                _uiState.value.partitionVaultState.discoveredPartitions.isEmpty() &&
+                !_uiState.value.partitionVaultState.isScanning
+            ) {
+                scanPartitionVault()
+            }
         } else if (screen == BiosScreen.GUIDE_LIST && _uiState.value.guideWebLookup is WebLookupState.Idle) {
             runGuideWebLookup()
         }
@@ -533,7 +558,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         return when (state.activeBiosScreen) {
             BiosScreen.MAIN_MENU -> false
-            BiosScreen.FILE_FINDER, BiosScreen.TWRP_FINDER, BiosScreen.RESCUE_KIT -> {
+            BiosScreen.FILE_FINDER, BiosScreen.TWRP_FINDER, BiosScreen.RESCUE_KIT, BiosScreen.PARTITION_VAULT -> {
                 _uiState.update { it.copy(activeBiosScreen = BiosScreen.LIFE_SAVER_MENU) }
                 true
             }
@@ -759,6 +784,214 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 },
                 onFailure = { err ->
                     _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Restore failed"))
+                }
+            )
+        }
+    }
+
+    // --- Life Saver Feature 4: Stock Partition Dumper & Vault ---
+    fun scanPartitionVault() {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED) return
+        _uiState.update {
+            it.copy(
+                partitionVaultState = it.partitionVaultState.copy(
+                    isScanning = true,
+                    lastError = null
+                )
+            )
+        }
+        viewModelScope.launch {
+            val res = PartitionVaultManager.scanVault(su)
+            res.fold(
+                onSuccess = { scan ->
+                    _uiState.update {
+                        it.copy(
+                            partitionVaultState = it.partitionVaultState.copy(
+                                isScanning = false,
+                                activeSlot = scan.activeSlot,
+                                byNameDir = scan.byNameDir,
+                                discoveredPartitions = scan.partitions,
+                                backups = scan.backups,
+                                lastError = null
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            partitionVaultState = it.partitionVaultState.copy(
+                                isScanning = false,
+                                lastError = err.message ?: "Partition scan failed"
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun dumpSinglePartition(entry: PartitionBlockEntry) {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED || _uiState.value.partitionVaultState.dumpingPartition != null) return
+        val deviceCode = _uiState.value.deviceReport?.deviceCode ?: "device"
+        _uiState.update {
+            it.copy(
+                partitionVaultState = it.partitionVaultState.copy(
+                    dumpingPartition = entry.name,
+                    lastError = null,
+                    lastStatusMessage = null
+                )
+            )
+        }
+        viewModelScope.launch {
+            val res = PartitionVaultManager.dumpPartition(su, entry, deviceCode)
+            res.fold(
+                onSuccess = { dump ->
+                    val status = if (dump.verified) {
+                        "Backed up ${dump.entry.name} & SHA-256 VERIFIED (${dump.backupSha256.take(12)}…)."
+                    } else if (dump.backupSha256.isBlank()) {
+                        "Backed up ${dump.entry.name} (${dump.fileName}). sha256sum unavailable for auto-verify."
+                    } else {
+                        "Backed up ${dump.entry.name}, but SHA-256 MISMATCHED — retry dump!"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            partitionVaultState = it.partitionVaultState.copy(
+                                dumpingPartition = null,
+                                lastStatusMessage = if (dump.verified || dump.backupSha256.isBlank()) status else null,
+                                lastError = if (!dump.verified && dump.backupSha256.isNotBlank()) status else null
+                            )
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage(status))
+                    scanPartitionVault()
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Failed to dump ${entry.name}"
+                    _uiState.update {
+                        it.copy(
+                            partitionVaultState = it.partitionVaultState.copy(
+                                dumpingPartition = null,
+                                lastError = msg
+                            )
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                }
+            )
+        }
+    }
+
+    fun dumpRecommendedPartitions() {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED || _uiState.value.partitionVaultState.dumpingPartition != null) return
+        val targets = _uiState.value.partitionVaultState.discoveredPartitions.filter { it.isRecommended }
+        if (targets.isEmpty()) return
+        val deviceCode = _uiState.value.deviceReport?.deviceCode ?: "device"
+        viewModelScope.launch {
+            var verifiedCount = 0
+            var dumpedCount = 0
+            for (entry in targets) {
+                _uiState.update {
+                    it.copy(
+                        partitionVaultState = it.partitionVaultState.copy(
+                            dumpingPartition = entry.name,
+                            lastError = null
+                        )
+                    )
+                }
+                val res = PartitionVaultManager.dumpPartition(su, entry, deviceCode)
+                res.onSuccess { d ->
+                    dumpedCount++
+                    if (d.verified) verifiedCount++
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            partitionVaultState = it.partitionVaultState.copy(
+                                dumpingPartition = null,
+                                lastError = "Failed on ${entry.name}: ${err.message}"
+                            )
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage("Dump failed on ${entry.name}"))
+                    scanPartitionVault()
+                    return@launch
+                }
+            }
+            val summary = "Backed up $dumpedCount active partition(s) ($verifiedCount SHA-256 verified)."
+            _uiState.update {
+                it.copy(
+                    partitionVaultState = it.partitionVaultState.copy(
+                        dumpingPartition = null,
+                        lastStatusMessage = summary
+                    )
+                )
+            }
+            _events.emit(MaestroUiEvent.ShowMessage(summary))
+            scanPartitionVault()
+        }
+    }
+
+    fun verifyVaultBackup(backup: PartitionBackupEntry) {
+        val su = _uiState.value.rootAccess.suPathFound ?: return
+        _uiState.update {
+            it.copy(
+                partitionVaultState = it.partitionVaultState.copy(
+                    verifyingPath = backup.filePath,
+                    lastError = null
+                )
+            )
+        }
+        viewModelScope.launch {
+            val res = PartitionVaultManager.verifyBackup(su, backup)
+            res.fold(
+                onSuccess = { (ok, msg) ->
+                    _uiState.update {
+                        it.copy(
+                            partitionVaultState = it.partitionVaultState.copy(
+                                verifyingPath = null,
+                                lastStatusMessage = if (ok) msg else null,
+                                lastError = if (!ok) msg else null
+                            )
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Verify failed"
+                    _uiState.update {
+                        it.copy(
+                            partitionVaultState = it.partitionVaultState.copy(
+                                verifyingPath = null,
+                                lastError = msg
+                            )
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                }
+            )
+        }
+    }
+
+    fun deleteVaultBackup(backup: PartitionBackupEntry) {
+        val su = _uiState.value.rootAccess.suPathFound ?: return
+        viewModelScope.launch {
+            val res = PartitionVaultManager.deleteBackup(su, backup)
+            res.fold(
+                onSuccess = { msg ->
+                    _uiState.update {
+                        it.copy(partitionVaultState = it.partitionVaultState.copy(lastStatusMessage = msg))
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    scanPartitionVault()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Delete failed"))
                 }
             )
         }

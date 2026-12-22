@@ -220,12 +220,14 @@ class MaestroSuEngine(private val context: Context) {
     suspend fun loadSuperuserPolicies(suPath: String): List<SuperuserAppPolicy> = withContext(Dispatchers.IO) {
         val raw = execRootText(suPath, "cat $MAESTRO_POLICY_FILE 2>/dev/null || true", 8L).getOrDefault("")
         val parsed = linkedMapOf<Int, SuperuserAppPolicy>()
+        val myUid = Process.myUid()
+        val myPackage = context.packageName
         raw.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
             .forEach { line ->
                 val uid = line.substringBefore('=').trim().toIntOrNull() ?: return@forEach
-                if (uid == 0) return@forEach
+                if (uid == 0 || uid == myUid) return@forEach
                 val value = line.substringAfter('=').trim()
                 val parts = value.split('|')
                 val decision = SuPolicyDecision.fromId(parts.getOrNull(0))
@@ -237,6 +239,7 @@ class MaestroSuEngine(private val context: Context) {
                 val ts = parts.getOrNull(2)?.trim()?.toLongOrNull() ?: 0L
                 val storedLabel = parts.getOrNull(3)?.trim().orEmpty()
                 val (pkg, label) = resolveAppIdentity(uid, storedLabel)
+                if (pkg == myPackage) return@forEach
                 parsed[uid] = SuperuserAppPolicy(
                     uid = uid,
                     packageName = pkg,
@@ -246,10 +249,7 @@ class MaestroSuEngine(private val context: Context) {
                     lastUpdatedMs = ts
                 )
             }
-        parsed.values.sortedWith(
-            compareByDescending<SuperuserAppPolicy> { it.uid != Process.myUid() }
-                .thenBy { it.appName.lowercase() }
-        )
+        parsed.values.sortedBy { it.appName.lowercase() }
     }
 
     suspend fun loadRequestLogs(suPath: String): List<SuperuserRequestLog> = withContext(Dispatchers.IO) {
@@ -288,6 +288,11 @@ class MaestroSuEngine(private val context: Context) {
         rememberForever: Boolean,
         appLabel: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
+        if (uid == 0 || uid == Process.myUid()) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Rooting Maestro keeps its own manager access automatically.")
+            )
+        }
         val safeLabel = appLabel.replace(Regex("[^A-Za-z0-9 ._()-]"), "").take(48)
         val remFlag = if (decision == SuPolicyDecision.ASK) 0 else if (rememberForever) 1 else 0
         val effectiveDecision = if (remFlag == 0) "ask" else decision.id

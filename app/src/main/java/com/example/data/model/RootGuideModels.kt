@@ -234,8 +234,38 @@ enum class LifeSaverSection(val label: String) {
     MENU("Menu"),
     LINEAGE_FINDER("LineageOS"),
     TWRP_FINDER("TWRP"),
-    RESCUE_KIT("Rescue")
+    RESCUE_KIT("Rescue"),
+    PARTITION_VAULT("Vault")
 }
+
+data class PartitionBlockEntry(
+    val name: String,
+    val blockPath: String,
+    val sizeBytes: Long,
+    val isActiveSlot: Boolean,
+    val isRecommended: Boolean
+)
+
+data class PartitionBackupEntry(
+    val fileName: String,
+    val filePath: String,
+    val partitionName: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val modifiedEpochSec: Long
+)
+
+data class PartitionVaultState(
+    val activeSlot: String = "",
+    val byNameDir: String = "",
+    val discoveredPartitions: List<PartitionBlockEntry> = emptyList(),
+    val backups: List<PartitionBackupEntry> = emptyList(),
+    val isScanning: Boolean = false,
+    val dumpingPartition: String? = null,
+    val verifyingPath: String? = null,
+    val lastStatusMessage: String? = null,
+    val lastError: String? = null
+)
 
 data class LineageBuildInfo(
     val version: String,
@@ -370,6 +400,7 @@ enum class BiosScreen {
     FILE_FINDER,
     TWRP_FINDER,
     RESCUE_KIT,
+    PARTITION_VAULT,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,

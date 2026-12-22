@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
@@ -63,6 +64,8 @@ import com.example.data.model.BootImageInspectionResult
 import com.example.data.model.ExactFlashMatch
 import com.example.data.model.ImageAnalysisState
 import com.example.data.model.LifeSaverSection
+import com.example.data.model.PartitionBackupEntry
+import com.example.data.model.PartitionBlockEntry
 import com.example.data.model.ReadinessStatus
 import com.example.data.model.RootEngine
 import com.example.ui.components.StatusChip
@@ -87,6 +90,12 @@ fun MaterialFinderScreen(
     onRefreshDevice: () -> Unit,
     onCopyCommand: (String, String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    onCheckRoot: () -> Unit,
+    onScanVault: () -> Unit,
+    onDumpPartition: (PartitionBlockEntry) -> Unit,
+    onDumpRecommended: () -> Unit,
+    onVerifyBackup: (PartitionBackupEntry) -> Unit,
+    onDeleteBackup: (PartitionBackupEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val match = state.exactMatch
@@ -159,6 +168,20 @@ fun MaterialFinderScreen(
                         accent = MaterialTheme.colorScheme.tertiary,
                         onClick = { onSelectSection(LifeSaverSection.RESCUE_KIT) },
                         modifier = Modifier.testTag("lifesaver_card_rescue")
+                    )
+                }
+
+                // Feature 4: Stock Partition Dumper & Vault (Live Root Backup + SHA-256)
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 4 • PARTITION VAULT (ROOT)",
+                        title = "Stock Partition Dumper & Vault",
+                        subtitle = "Dumps active boot/init_boot, vbmeta, and dtbo directly from /dev/block/by-name/ to /sdcard/MaestroBackups/ with automatic live SHA-256 verification & restore commands.",
+                        pillText = "/dev/block/by-name → /sdcard/MaestroBackups",
+                        icon = Icons.Filled.Save,
+                        accent = Color(0xFF10B981),
+                        onClick = { onSelectSection(LifeSaverSection.PARTITION_VAULT) },
+                        modifier = Modifier.testTag("lifesaver_card_vault")
                     )
                 }
 
@@ -252,7 +275,8 @@ fun MaterialFinderScreen(
                         listOf(
                             LifeSaverSection.LINEAGE_FINDER,
                             LifeSaverSection.TWRP_FINDER,
-                            LifeSaverSection.RESCUE_KIT
+                            LifeSaverSection.RESCUE_KIT,
+                            LifeSaverSection.PARTITION_VAULT
                         ).forEach { sec ->
                             val selected = state.lifeSaverSection == sec
                             Surface(
@@ -420,13 +444,27 @@ fun MaterialFinderScreen(
                             onOpenUrl = onOpenUrl
                         )
                     }
-                } else {
+                } else if (state.lifeSaverSection == LifeSaverSection.RESCUE_KIT) {
                     // Feature 3: Bootloop & Unbrick Rescue Kit (Local getprop + Fastboot Builder)
                     item {
                         MaterialRescueKitSection(
                             report = report,
                             onCopyCommand = onCopyCommand,
                             onOpenUrl = onOpenUrl
+                        )
+                    }
+                } else {
+                    // Feature 4: Stock Partition Dumper & Vault (Root Backup + SHA-256)
+                    item {
+                        MaterialPartitionVaultSection(
+                            state = state,
+                            onCheckRoot = onCheckRoot,
+                            onScanVault = onScanVault,
+                            onDumpPartition = onDumpPartition,
+                            onDumpRecommended = onDumpRecommended,
+                            onVerifyBackup = onVerifyBackup,
+                            onDeleteBackup = onDeleteBackup,
+                            onCopyCommand = onCopyCommand
                         )
                     }
                 }

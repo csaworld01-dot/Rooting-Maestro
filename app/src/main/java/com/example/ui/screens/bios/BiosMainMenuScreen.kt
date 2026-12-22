@@ -89,8 +89,8 @@ fun BiosMainMenuScreen(
         BiosMenuEntry(
             index = 3,
             title = "Life Saver Suite [WEB]",
-            rightTag = "3 TOOLS",
-            helpText = "Open 3-item Life Saver menu: (1) LineageOS Finder (API v2), (2) TWRP Recovery Finder (dl.twrp.me), and (3) Bootloop & Unbrick Rescue Kit.",
+            rightTag = "4 TOOLS",
+            helpText = "Open 4-item Life Saver menu: (1) LineageOS Finder, (2) TWRP Finder, (3) Bootloop & Unbrick Rescue Kit, and (4) Stock Partition Dumper & Vault.",
             testTag = "bios_menu_file_finder"
         ),
         BiosMenuEntry(

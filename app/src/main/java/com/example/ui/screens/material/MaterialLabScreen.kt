@@ -236,6 +236,11 @@ fun MaterialLabScreen(
                 }
             }
 
+            // Always-unlocked harmless pranks zone
+            item {
+                LabPranksSection()
+            }
+
             if (!state.devFlagUnlocked) {
                 item {
                     LockedLabVaultCard()

@@ -136,7 +136,8 @@ fun AwardBiosRootShell(
                         state = state,
                         onOpenRootFinder = { viewModel.navigateBios(BiosScreen.FILE_FINDER) },
                         onOpenTwrpFinder = { viewModel.navigateBios(BiosScreen.TWRP_FINDER) },
-                        onOpenRescueKit = { viewModel.navigateBios(BiosScreen.RESCUE_KIT) }
+                        onOpenRescueKit = { viewModel.navigateBios(BiosScreen.RESCUE_KIT) },
+                        onOpenPartitionVault = { viewModel.navigateBios(BiosScreen.PARTITION_VAULT) }
                     )
                     BiosScreen.FILE_FINDER -> BiosLineageFinderScreen(
                         state = state,
@@ -155,6 +156,16 @@ fun AwardBiosRootShell(
                         state = state,
                         onCopyCommand = viewModel::copyCommand,
                         onOpenUrl = viewModel::openExternalUrl
+                    )
+                    BiosScreen.PARTITION_VAULT -> BiosPartitionVaultScreen(
+                        state = state,
+                        onCheckRoot = viewModel::checkRootAccess,
+                        onScanVault = viewModel::scanPartitionVault,
+                        onDumpPartition = viewModel::dumpSinglePartition,
+                        onDumpRecommended = viewModel::dumpRecommendedPartitions,
+                        onVerifyBackup = viewModel::verifyVaultBackup,
+                        onDeleteBackup = viewModel::deleteVaultBackup,
+                        onCopyCommand = viewModel::copyCommand
                     )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,

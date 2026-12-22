@@ -225,6 +225,13 @@ fun BiosUnnecessaryLabScreen(
     modifier: Modifier = Modifier
 ) {
     val tapCount = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val biosRamMsg = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val biosRootPrank = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val biosDodge = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val biosOverlay = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(com.example.ui.screens.material.PrankOverlayMode.NONE)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -232,13 +239,124 @@ fun BiosUnnecessaryLabScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "UNNECESSARY FEATURES [LAB v1.1.1]",
+            title = "UNNECESSARY FEATURES [LAB v1.3.6]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Always-unlocked harmless pranks zone
+                Text(
+                    text = "PRANKS ZONE [UNLOCKED • 100% HARMLESS]",
+                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                    color = AwardBiosColors.VgaGreen
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaCyan)
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .clickable {
+                                biosRamMsg.value = "PRANKED! +128GB DDR6 downloaded. Real RAM added: 0 MB."
+                            }
+                            .padding(horizontal = 6.dp)
+                            .testTag("bios_prank_ram"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("[ +128GB RAM ]", style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold), color = AwardBiosColors.VgaCyan)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaYellow)
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .clickable {
+                                biosRootPrank.value = "PRANK! Quantum root bypassed nothing. Zero files touched."
+                            }
+                            .padding(horizontal = 6.dp)
+                            .testTag("bios_prank_root"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("[ MAGIC ROOT ]", style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold), color = AwardBiosColors.VgaYellow)
+                    }
+                }
+                biosRamMsg.value?.let {
+                    Text(it, style = BiosTextStyles.BodyCompact, color = AwardBiosColors.VgaGreen)
+                }
+                biosRootPrank.value?.let {
+                    Text(it, style = BiosTextStyles.BodyCompact, color = AwardBiosColors.VgaYellow)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .border(1.dp, AwardBiosColors.VgaBrightRed)
+                        .background(AwardBiosColors.VgaRedBar)
+                        .clickable {
+                            biosDodge.intValue = (biosDodge.intValue + 1) % 4
+                        }
+                        .padding(horizontal = 8.dp)
+                        .testTag("bios_prank_relock"),
+                    horizontalArrangement = when (biosDodge.intValue) {
+                        1 -> Arrangement.End
+                        2 -> Arrangement.Start
+                        else -> Arrangement.Center
+                    },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = when (biosDodge.intValue) {
+                            1 -> "[ NOPE! ]"
+                            2 -> "[ TOO SLOW! ]"
+                            3 -> "[ PRANKED! SAFE ]"
+                            else -> "[ RELOCK BOOTLOADER? ]"
+                        },
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = AwardBiosColors.VgaYellow
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaBrightRed)
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .clickable {
+                                biosOverlay.value = com.example.ui.screens.material.PrankOverlayMode.KERNEL_PANIC
+                            }
+                            .padding(horizontal = 6.dp)
+                            .testTag("bios_prank_panic"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("[ FAKE PANIC ]", style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold), color = AwardBiosColors.VgaBrightRed)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaGreen)
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .clickable {
+                                biosOverlay.value = com.example.ui.screens.material.PrankOverlayMode.MATRIX_RAIN
+                            }
+                            .padding(horizontal = 6.dp)
+                            .testTag("bios_prank_matrix"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("[ MATRIX RAIN ]", style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold), color = AwardBiosColors.VgaGreen)
+                    }
+                }
+                BiosDoubleDivider()
+
                 Text(
                     text = if (state.devFlagUnlocked) {
                         "SECRET LAB UNLOCKED  •  MAESTRO_DEV=1"
@@ -398,4 +516,14 @@ fun BiosUnnecessaryLabScreen(
             }
         }
     }
+
+    if (biosOverlay.value != com.example.ui.screens.material.PrankOverlayMode.NONE) {
+        com.example.ui.screens.material.PrankFullScreenOverlay(
+            mode = biosOverlay.value,
+            onDismiss = {
+                biosOverlay.value = com.example.ui.screens.material.PrankOverlayMode.NONE
+            }
+        )
+    }
 }
+

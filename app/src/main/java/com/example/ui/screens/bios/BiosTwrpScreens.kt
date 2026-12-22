@@ -38,6 +38,7 @@ fun BiosLifeSaverMenuScreen(
     onOpenRootFinder: () -> Unit,
     onOpenTwrpFinder: () -> Unit,
     onOpenRescueKit: () -> Unit,
+    onOpenPartitionVault: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -47,7 +48,7 @@ fun BiosLifeSaverMenuScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "LIFE SAVER MENU [3 TOOLS]",
+            title = "LIFE SAVER MENU [4 TOOLS]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -102,6 +103,22 @@ fun BiosLifeSaverMenuScreen(
                 )
                 Text(
                     text = "   Live getprop slot/AVB probe, Fastboot rescue command builder, checklist & OEM stock firmware links.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "4. Partition Dumper & Vault",
+                    rightTag = "[ROOT]",
+                    selected = false,
+                    onClick = onOpenPartitionVault,
+                    labelColor = AwardBiosColors.VgaGreen,
+                    modifier = Modifier.testTag("bios_lifesaver_vault")
+                )
+                Text(
+                    text = "   Dumps active boot/init_boot, vbmeta & dtbo from /dev/block/by-name/ to /sdcard/MaestroBackups/ with SHA-256.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )

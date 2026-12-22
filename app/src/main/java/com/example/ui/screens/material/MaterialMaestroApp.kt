@@ -120,6 +120,7 @@ fun MaterialMaestroApp(
                                     LifeSaverSection.LINEAGE_FINDER -> "LineageOS Finder"
                                     LifeSaverSection.TWRP_FINDER -> "TWRP Finder"
                                     LifeSaverSection.RESCUE_KIT -> "Rescue Kit"
+                                    LifeSaverSection.PARTITION_VAULT -> "Partition Vault"
                                 }
                                 MaterialTab.GUIDE -> "Systemless Guide"
                                 MaterialTab.LAB -> "Unnecessary Features"
@@ -318,7 +319,13 @@ fun MaterialMaestroApp(
                                 onClearInspection = viewModel::clearImageInspection,
                                 onRefreshDevice = viewModel::refreshDeviceInfo,
                                 onCopyCommand = viewModel::copyCommand,
-                                onOpenUrl = viewModel::openExternalUrl
+                                onOpenUrl = viewModel::openExternalUrl,
+                                onCheckRoot = viewModel::checkRootAccess,
+                                onScanVault = viewModel::scanPartitionVault,
+                                onDumpPartition = viewModel::dumpSinglePartition,
+                                onDumpRecommended = viewModel::dumpRecommendedPartitions,
+                                onVerifyBackup = viewModel::verifyVaultBackup,
+                                onDeleteBackup = viewModel::deleteVaultBackup
                             )
                             MaterialTab.GUIDE -> MaterialGuideScreen(
                                 state = state,
