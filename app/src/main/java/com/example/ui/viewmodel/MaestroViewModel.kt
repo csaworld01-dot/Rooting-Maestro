@@ -33,6 +33,9 @@ import com.example.data.model.RootWebLookupResult
 import com.example.data.model.SafetyNotice
 import com.example.data.model.ShellHistoryEntry
 import com.example.data.model.StoreModuleItem
+import com.example.data.model.SuPolicyDecision
+import com.example.data.model.SuperuserAppPolicy
+import com.example.data.model.SuperuserRequestLog
 import com.example.data.model.TroubleshootingItem
 import com.example.data.model.TwrpWebLookupResult
 import com.example.data.model.UiDesignMode
@@ -106,9 +109,12 @@ data class MaestroUiState(
     val moduleZipState: ModuleZipState = ModuleZipState.Idle,
     val unrootRunning: Boolean = false,
     val unrootOutput: String? = null,
-    // Standalone maestro-su engine state
+    // Standalone maestro-su engine & Superuser tab state
     val maestroBundleInfo: MaestroSuBundleInfo? = null,
     val maestroPolicies: List<MaestroSuPolicyEntry> = emptyList(),
+    val superuserPolicies: List<SuperuserAppPolicy> = emptyList(),
+    val superuserLogs: List<SuperuserRequestLog> = emptyList(),
+    val superuserLoading: Boolean = false,
     val maestroBootstrapRunning: Boolean = false,
     val maestroBootstrapLog: String? = null,
     // Web Module Store state
@@ -234,6 +240,12 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             loadModuleStore()
         } else if (tab == MaterialTab.ROOT && _uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
             checkRootAccess()
+        } else if (tab == MaterialTab.SUPERUSER) {
+            if (_uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
+                checkRootAccess()
+            } else {
+                refreshSuperuserData()
+            }
         } else if (tab == MaterialTab.GUIDE && _uiState.value.guideWebLookup is WebLookupState.Idle) {
             runGuideWebLookup()
         }
@@ -489,13 +501,19 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             loadModuleStore()
         } else if (screen == BiosScreen.ROOT_MANAGER && _uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
             checkRootAccess()
+        } else if (screen == BiosScreen.SUPERUSER) {
+            if (_uiState.value.rootAccess.status == RootStatusLevel.UNKNOWN) {
+                checkRootAccess()
+            } else {
+                refreshSuperuserData()
+            }
         } else if (screen == BiosScreen.GUIDE_LIST && _uiState.value.guideWebLookup is WebLookupState.Idle) {
             runGuideWebLookup()
         }
     }
 
     fun selectBiosMainIndex(index: Int) {
-        _uiState.update { it.copy(selectedBiosMainIndex = index.coerceIn(0, 11)) }
+        _uiState.update { it.copy(selectedBiosMainIndex = index.coerceIn(0, 12)) }
     }
 
     fun openBiosStepDetail(stepId: String) {
@@ -536,7 +554,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     fun stepBiosSelection(delta: Int) {
         val current = _uiState.value.selectedBiosMainIndex
-        val next = (current + delta + 12) % 12
+        val next = (current + delta + 13) % 13
         _uiState.update { it.copy(selectedBiosMainIndex = next) }
     }
 
@@ -556,12 +574,15 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             if (fresh.status == RootStatusLevel.GRANTED) {
                 refreshInstalledModules()
                 refreshMaestroPolicies()
+                refreshSuperuserData()
             } else {
                 _uiState.update {
                     it.copy(
                         installedModules = emptyList(),
                         modulesError = null,
-                        maestroPolicies = emptyList()
+                        maestroPolicies = emptyList(),
+                        superuserPolicies = emptyList(),
+                        superuserLogs = emptyList()
                     )
                 }
             }
@@ -663,29 +684,92 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refreshMaestroPolicies() {
+        refreshSuperuserData()
+    }
+
+    fun refreshSuperuserData() {
         val access = _uiState.value.rootAccess
         val su = access.suPathFound ?: return
         if (access.status != RootStatusLevel.GRANTED) return
+        _uiState.update { it.copy(superuserLoading = true) }
         viewModelScope.launch {
-            val policies = maestroSuEngine.loadPolicies(su)
-            _uiState.update { it.copy(maestroPolicies = policies) }
+            val suPolicies = maestroSuEngine.loadSuperuserPolicies(su)
+            val suLogs = maestroSuEngine.loadRequestLogs(su)
+            _uiState.update {
+                it.copy(
+                    superuserLoading = false,
+                    superuserPolicies = suPolicies,
+                    superuserLogs = suLogs,
+                    maestroPolicies = suPolicies.map { p ->
+                        MaestroSuPolicyEntry(
+                            uid = p.uid,
+                            allow = p.decision == SuPolicyDecision.ALLOW && p.rememberForever
+                        )
+                    }
+                )
+            }
         }
     }
 
-    fun setMaestroUidPolicy(uid: Int, allow: Boolean) {
+    fun updateSuperuserPolicy(
+        uid: Int,
+        decision: SuPolicyDecision,
+        rememberForever: Boolean,
+        appName: String = ""
+    ) {
         val su = _uiState.value.rootAccess.suPathFound ?: return
         viewModelScope.launch {
-            val res = maestroSuEngine.setUidPolicy(su, uid, allow)
+            val res = maestroSuEngine.saveSuperuserPolicy(su, uid, decision, rememberForever, appName)
             res.fold(
                 onSuccess = { msg ->
                     _events.emit(MaestroUiEvent.ShowMessage(msg))
-                    refreshMaestroPolicies()
+                    refreshSuperuserData()
                 },
                 onFailure = { err ->
                     _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Policy update failed"))
                 }
             )
         }
+    }
+
+    fun clearSuperuserLogs() {
+        val su = _uiState.value.rootAccess.suPathFound ?: return
+        viewModelScope.launch {
+            val res = maestroSuEngine.clearRequestLogs(su)
+            res.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    refreshSuperuserData()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Could not clear log"))
+                }
+            )
+        }
+    }
+
+    fun restoreMagiskSu() {
+        val su = _uiState.value.rootAccess.suPathFound ?: return
+        viewModelScope.launch {
+            val res = maestroSuEngine.restoreMagiskSu(su)
+            res.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    checkRootAccess()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Restore failed"))
+                }
+            )
+        }
+    }
+
+    fun setMaestroUidPolicy(uid: Int, allow: Boolean) {
+        updateSuperuserPolicy(
+            uid = uid,
+            decision = if (allow) SuPolicyDecision.ALLOW else SuPolicyDecision.DENY,
+            rememberForever = true
+        )
     }
 
     fun copyMaestroAsset(assetPath: String, label: String) {

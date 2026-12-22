@@ -54,7 +54,8 @@ internal fun MaestroSuEngineCard(
 ) {
     val bundle = state.maestroBundleInfo
     val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
-    val isStandaloneActive = state.rootAccess.isStandaloneMaestroSu
+    val isTakeoverActive = state.rootAccess.takeoverActive
+    val isMagiskActive = state.rootAccess.magiskStillHandlingPrompts
     var uidInput by rememberSaveable { mutableStateOf("2000") }
 
     Card(
@@ -62,8 +63,11 @@ internal fun MaestroSuEngineCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
             1.dp,
-            if (isStandaloneActive) Color(0xFF10B981).copy(alpha = 0.65f)
-            else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            when {
+                isTakeoverActive -> Color(0xFF10B981).copy(alpha = 0.65f)
+                isMagiskActive -> Color(0xFFF59E0B).copy(alpha = 0.65f)
+                else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            }
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -82,18 +86,22 @@ internal fun MaestroSuEngineCard(
                     Icon(
                         imageVector = Icons.Filled.Security,
                         contentDescription = null,
-                        tint = if (isStandaloneActive) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                        tint = when {
+                            isTakeoverActive -> Color(0xFF10B981)
+                            isMagiskActive -> Color(0xFFF59E0B)
+                            else -> MaterialTheme.colorScheme.primary
+                        },
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "maestro-su Standalone Engine",
+                            text = "maestro-su Takeover Engine",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = bundle?.version ?: "maestro-su 1.0.0-standalone",
+                            text = bundle?.version ?: "maestro-su 1.3.6-takeover",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -101,26 +109,37 @@ internal fun MaestroSuEngineCard(
                 }
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (isStandaloneActive) Color(0xFF10B981).copy(alpha = 0.16f)
-                    else MaterialTheme.colorScheme.secondaryContainer
+                    color = when {
+                        isTakeoverActive -> Color(0xFF10B981).copy(alpha = 0.16f)
+                        isMagiskActive -> Color(0xFFF59E0B).copy(alpha = 0.16f)
+                        else -> MaterialTheme.colorScheme.secondaryContainer
+                    }
                 ) {
                     Text(
-                        text = if (isStandaloneActive) "INDEPENDENT" else "SEPARATED",
+                        text = when {
+                            isTakeoverActive -> "TAKEOVER ACTIVE"
+                            isMagiskActive -> "MAGISK ACTIVE"
+                            else -> "SEPARATED"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (isStandaloneActive) Color(0xFF10B981) else MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = when {
+                            isTakeoverActive -> Color(0xFF10B981)
+                            isMagiskActive -> Color(0xFFF59E0B)
+                            else -> MaterialTheme.colorScheme.onSecondaryContainer
+                        },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
 
             Text(
-                text = if (isStandaloneActive) {
-                    "Active via abstract socket @${bundle?.socketName ?: "maestro_su_daemon"} with zero Magisk dependency. Modules live in /data/adb/maestro/modules."
-                } else {
-                    "Rooting Maestro ships its own standalone C11 maestro-su client & maestrod socket daemon (using SO_PEERCRED & /data/adb/maestro/policies.conf) with zero Magisk dependency. GitHub Actions compiles arm64-v8a & armeabi-v7a ELF binaries via NDK."
+                text = when {
+                    isTakeoverActive -> "Running Maestro-su via abstract socket @${bundle?.socketName ?: "maestro_su_daemon"}. /sbin/su routes to maestro-su and prompts open in Maestro first."
+                    isMagiskActive -> "WARNING: Still on Magisk's Superuser. Run Bootstrap & Take Over SU to start maestrod first, route /sbin/su to maestro-su, and mask Magisk's su handler."
+                    else -> "Rooting Maestro ships its own standalone C11 maestro-su client & maestrod socket daemon (using SO_PEERCRED & /data/adb/maestro/policies.conf). GitHub Actions compiles arm64-v8a & armeabi-v7a ELF binaries via NDK."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (isMagiskActive) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             bundle?.let { b ->
@@ -196,7 +215,7 @@ internal fun MaestroSuEngineCard(
                     } else {
                         Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Bootstrap /data/adb/maestro & maestro-mod")
+                        Text("Bootstrap & Take Over SU")
                     }
                 }
             }

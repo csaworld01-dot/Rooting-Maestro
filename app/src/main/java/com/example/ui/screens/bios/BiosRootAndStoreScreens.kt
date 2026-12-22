@@ -218,7 +218,24 @@ fun BiosRootManagerScreen(
                     Text(
                         text = "ENGINE  : ${b.version}",
                         style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
-                        color = if (state.rootAccess.isStandaloneMaestroSu) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+                        color = when {
+                            state.rootAccess.takeoverActive -> AwardBiosColors.VgaGreen
+                            state.rootAccess.magiskStillHandlingPrompts -> AwardBiosColors.VgaYellow
+                            else -> AwardBiosColors.VgaCyan
+                        }
+                    )
+                    Text(
+                        text = when {
+                            state.rootAccess.takeoverActive -> "HANDLER : Running Maestro-su (TAKEOVER ACTIVE)"
+                            state.rootAccess.magiskStillHandlingPrompts -> "HANDLER : WARNING: Still on Magisk's Superuser"
+                            else -> "HANDLER : STANDBY"
+                        },
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = when {
+                            state.rootAccess.takeoverActive -> AwardBiosColors.VgaGreen
+                            state.rootAccess.magiskStillHandlingPrompts -> AwardBiosColors.VgaYellow
+                            else -> AwardBiosColors.VgaLightGray
+                        }
                     )
                     Text(
                         text = "SOCKET  : @${b.socketName} | HOME: ${b.homeDir}",
@@ -238,7 +255,7 @@ fun BiosRootManagerScreen(
                     )
                     if (isRooted) {
                         BiosActionBar(
-                            label = if (state.maestroBootstrapRunning) "[ BOOTSTRAPPING... ]" else "[ BOOTSTRAP /data/adb/maestro ]",
+                            label = if (state.maestroBootstrapRunning) "[ BOOTSTRAPPING... ]" else "[ BOOTSTRAP & TAKE OVER SU ]",
                             highlight = true,
                             onClick = onBootstrapMaestroSu,
                             testTag = "bios_bootstrap_maestro_button"

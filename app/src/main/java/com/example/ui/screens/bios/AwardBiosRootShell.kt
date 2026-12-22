@@ -116,6 +116,14 @@ fun AwardBiosRootShell(
                         onInstallInspectedZip = viewModel::installInspectedModuleZip,
                         onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) }
                     )
+                    BiosScreen.SUPERUSER -> BiosSuperuserScreen(
+                        state = state,
+                        onRefresh = viewModel::refreshSuperuserData,
+                        onTakeOverSu = viewModel::bootstrapMaestroSu,
+                        onRestoreMagiskSu = viewModel::restoreMagiskSu,
+                        onUpdatePolicy = viewModel::updateSuperuserPolicy,
+                        onClearLogs = viewModel::clearSuperuserLogs
+                    )
                     BiosScreen.MODULE_STORE -> BiosModuleStoreScreen(
                         state = state,
                         onSelectCategory = viewModel::selectModuleCategory,

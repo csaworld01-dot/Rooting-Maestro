@@ -22,11 +22,13 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Store
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,7 +71,7 @@ private data class NavTabSpec(
 private val materialTabs = listOf(
     NavTabSpec(MaterialTab.HOME, Icons.Filled.Home, Icons.Outlined.Home),
     NavTabSpec(MaterialTab.ROOT, Icons.Filled.AdminPanelSettings, Icons.Outlined.AdminPanelSettings),
-    NavTabSpec(MaterialTab.MODULES, Icons.Filled.Store, Icons.Outlined.Store),
+    NavTabSpec(MaterialTab.SUPERUSER, Icons.Filled.Security, Icons.Outlined.Security),
     NavTabSpec(MaterialTab.FINDER, Icons.Filled.AutoFixHigh, Icons.Outlined.AutoFixHigh),
     NavTabSpec(MaterialTab.GUIDE, Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook)
 )
@@ -111,6 +113,7 @@ fun MaterialMaestroApp(
                             text = when (state.activeMaterialTab) {
                                 MaterialTab.HOME -> "Rooting Maestro"
                                 MaterialTab.ROOT -> "Root Manager"
+                                MaterialTab.SUPERUSER -> "Superuser"
                                 MaterialTab.MODULES -> "Module Store"
                                 MaterialTab.FINDER -> when (state.lifeSaverSection) {
                                     LifeSaverSection.MENU -> "Life Saver"
@@ -128,6 +131,18 @@ fun MaterialMaestroApp(
                         )
                     },
                     actions = {
+                        IconButton(
+                            onClick = { viewModel.selectMaterialTab(MaterialTab.MODULES) },
+                            modifier = Modifier.testTag("topbar_open_store")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Store,
+                                contentDescription = "Open Module Store",
+                                tint = if (state.activeMaterialTab == MaterialTab.MODULES)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         IconButton(
                             onClick = { viewModel.selectMaterialTab(MaterialTab.LAB) },
                             modifier = Modifier.testTag("topbar_open_lab")
@@ -269,6 +284,15 @@ fun MaterialMaestroApp(
                                 onClearZipState = viewModel::clearModuleZipState,
                                 onOpenModuleStore = { viewModel.selectMaterialTab(MaterialTab.MODULES) },
                                 onCopyText = viewModel::copyCommand
+                            )
+                            MaterialTab.SUPERUSER -> MaterialSuperuserScreen(
+                                state = state,
+                                onRefresh = viewModel::refreshSuperuserData,
+                                onTakeOverSu = viewModel::bootstrapMaestroSu,
+                                onRestoreMagiskSu = viewModel::restoreMagiskSu,
+                                onCheckRoot = viewModel::checkRootAccess,
+                                onUpdatePolicy = viewModel::updateSuperuserPolicy,
+                                onClearLogs = viewModel::clearSuperuserLogs
                             )
                             MaterialTab.MODULES -> MaterialModuleStoreScreen(
                                 state = state,

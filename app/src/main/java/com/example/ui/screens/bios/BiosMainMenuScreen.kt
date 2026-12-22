@@ -57,10 +57,12 @@ fun BiosMainMenuScreen(
         BiosMenuEntry(
             index = 0,
             title = "Root Manager [SU / MODS]",
-            rightTag = when (state.rootAccess.status) {
-                com.example.data.model.RootStatusLevel.GRANTED -> "UID=0"
-                com.example.data.model.RootStatusLevel.DENIED_OR_UNAVAILABLE -> "DENIED"
-                com.example.data.model.RootStatusLevel.NOT_ROOTED -> "NO SU"
+            rightTag = when {
+                state.rootAccess.takeoverActive -> "MAESTRO"
+                state.rootAccess.magiskStillHandlingPrompts -> "MAGISK!"
+                state.rootAccess.status == com.example.data.model.RootStatusLevel.GRANTED -> "UID=0"
+                state.rootAccess.status == com.example.data.model.RootStatusLevel.DENIED_OR_UNAVAILABLE -> "DENIED"
+                state.rootAccess.status == com.example.data.model.RootStatusLevel.NOT_ROOTED -> "NO SU"
                 else -> "CHECK"
             },
             helpText = "Real root shell & manager: probe su binaries, manage /data/adb/modules, inspect/install local .zip modules, run shell commands & power actions.",
@@ -68,76 +70,87 @@ fun BiosMainMenuScreen(
         ),
         BiosMenuEntry(
             index = 1,
+            title = "Superuser [ALLOW/DENY]",
+            rightTag = when {
+                state.rootAccess.takeoverActive -> "MAESTRO"
+                state.rootAccess.magiskStillHandlingPrompts -> "MAGISK!"
+                else -> "POLICY"
+            },
+            helpText = "Manage per-app root policies (Allow / Deny / Ask), Remember Forever toggle, Granted/Denied log, and Maestro SU takeover controls.",
+            testTag = "bios_menu_superuser"
+        ),
+        BiosMenuEntry(
+            index = 2,
             title = "Web Module Store [HTTPS]",
             rightTag = "GITHUB",
             helpText = "Live GitHub Releases Module Store with direct .zip download links, category filters, and copyable URLs.",
             testTag = "bios_menu_module_store"
         ),
         BiosMenuEntry(
-            index = 2,
+            index = 3,
             title = "Life Saver Suite [WEB]",
             rightTag = "3 TOOLS",
             helpText = "Open 3-item Life Saver menu: (1) LineageOS Finder (API v2), (2) TWRP Recovery Finder (dl.twrp.me), and (3) Bootloop & Unbrick Rescue Kit.",
             testTag = "bios_menu_file_finder"
         ),
         BiosMenuEntry(
-            index = 3,
+            index = 4,
             title = "Standard Readiness Info",
             rightTag = state.deviceReport?.primaryAbi ?: "SCAN",
             helpText = "Inspect read-only CPU ABI, Android API level, RAM, storage, kernel release, and recommended boot/init_boot target.",
             testTag = "bios_menu_device"
         ),
         BiosMenuEntry(
-            index = 4,
+            index = 5,
             title = "Systemless Root Guide",
             rightTag = "${state.completedCount}/${state.totalStepsCount}",
             helpText = "Complete 8-step Systemless Root setup procedure: backup, OEM unlock, image extraction, patching, flashing, and verification.",
             testTag = "bios_menu_guide"
         ),
         BiosMenuEntry(
-            index = 5,
+            index = 6,
             title = "ADB / Fastboot Commands",
             rightTag = "${state.commands.size} CMD",
             helpText = "Categorized shell command reference with instant clipboard copy for ADB, Fastboot, diagnostics, and rescue.",
             testTag = "bios_menu_commands"
         ),
         BiosMenuEntry(
-            index = 6,
+            index = 7,
             title = "Partition & Boot Map",
             rightTag = "LAYERS",
             helpText = "Review init_boot, boot, system, vendor, vbmeta, and userdata roles in a non-destructive systemless overlay.",
             testTag = "bios_menu_partitions"
         ),
         BiosMenuEntry(
-            index = 7,
+            index = 8,
             title = "Safety & Risk Warnings",
             rightTag = "WARN!",
             helpText = "Critical advisories: mandatory data wipe on unlock, Play Integrity impact, Knox e-fuse, and relock hazards.",
             testTag = "bios_menu_safety"
         ),
         BiosMenuEntry(
-            index = 8,
+            index = 9,
             title = "Bootloop Rescue FAQ",
             rightTag = "FIXES",
             helpText = "Step-by-step recovery routines for module bootloops, stuck splash logos, missing Fastboot drivers, and OTAs.",
             testTag = "bios_menu_troubleshoot"
         ),
         BiosMenuEntry(
-            index = 9,
+            index = 10,
             title = "Unnecessary Features",
             rightTag = "[LAB]",
             helpText = "Secret experimental test lab: CRT Phosphor tints (VGA Blue / IBM Green / Amber), CPU SHA-256 bench & dev flag.",
             testTag = "bios_menu_lab"
         ),
         BiosMenuEntry(
-            index = 10,
+            index = 11,
             title = "Reset Setup Checklist",
             rightTag = "[CLR]",
             helpText = "Load default empty checklist state (clears all marked guide step completions without touching your device).",
             testTag = "bios_menu_reset"
         ),
         BiosMenuEntry(
-            index = 11,
+            index = 12,
             title = "UI Design: [AWARD BIOS]",
             rightTag = "→ M3",
             helpText = "Toggle Rooting Maestro immediately back to the modern Material 3 interface design.",
@@ -151,17 +164,18 @@ fun BiosMainMenuScreen(
         onSelectIndex(entry.index)
         when (entry.index) {
             0 -> onNavigate(BiosScreen.ROOT_MANAGER)
-            1 -> onNavigate(BiosScreen.MODULE_STORE)
-            2 -> onNavigate(BiosScreen.LIFE_SAVER_MENU)
-            3 -> onNavigate(BiosScreen.DEVICE_INFO)
-            4 -> onNavigate(BiosScreen.GUIDE_LIST)
-            5 -> onNavigate(BiosScreen.COMMANDS)
-            6 -> onNavigate(BiosScreen.PARTITION_MAP)
-            7 -> onNavigate(BiosScreen.SAFETY)
-            8 -> onNavigate(BiosScreen.TROUBLESHOOT)
-            9 -> onNavigate(BiosScreen.UNNECESSARY_LAB)
-            10 -> onResetProgress()
-            11 -> onSwitchDesign(UiDesignMode.MATERIAL3)
+            1 -> onNavigate(BiosScreen.SUPERUSER)
+            2 -> onNavigate(BiosScreen.MODULE_STORE)
+            3 -> onNavigate(BiosScreen.LIFE_SAVER_MENU)
+            4 -> onNavigate(BiosScreen.DEVICE_INFO)
+            5 -> onNavigate(BiosScreen.GUIDE_LIST)
+            6 -> onNavigate(BiosScreen.COMMANDS)
+            7 -> onNavigate(BiosScreen.PARTITION_MAP)
+            8 -> onNavigate(BiosScreen.SAFETY)
+            9 -> onNavigate(BiosScreen.TROUBLESHOOT)
+            10 -> onNavigate(BiosScreen.UNNECESSARY_LAB)
+            11 -> onResetProgress()
+            12 -> onSwitchDesign(UiDesignMode.MATERIAL3)
         }
     }
 
@@ -172,6 +186,34 @@ fun BiosMainMenuScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (state.rootAccess.takeoverActive || state.rootAccess.magiskStillHandlingPrompts) {
+            val isTakenOver = state.rootAccess.takeoverActive
+            val bannerColor = if (isTakenOver) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .border(1.dp, bannerColor)
+                    .background(if (isTakenOver) AwardBiosColors.VgaDarkBlue else AwardBiosColors.VgaRedBar)
+                    .clickable { onNavigate(BiosScreen.SUPERUSER) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("bios_home_takeover_banner"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isTakenOver) "Running Maestro-su"
+                    else "WARNING: Still on Magisk's Superuser",
+                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                    color = bannerColor
+                )
+                Text(
+                    text = "[OPEN]",
+                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                    color = AwardBiosColors.VgaWhite
+                )
+            }
+        }
         BiosFrameBox(
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -184,7 +226,7 @@ fun BiosMainMenuScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                entries.take(4).forEach { entry ->
+                                entries.take(5).forEach { entry ->
                                     BiosMenuItemRow(
                                         label = entry.title,
                                         rightTag = entry.rightTag,
@@ -195,7 +237,7 @@ fun BiosMainMenuScreen(
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                entries.drop(4).forEach { entry ->
+                                entries.drop(5).forEach { entry ->
                                     BiosMenuItemRow(
                                         label = entry.title,
                                         rightTag = entry.rightTag,
@@ -208,7 +250,7 @@ fun BiosMainMenuScreen(
                         }
                     } else {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            entries.take(4).forEach { entry ->
+                            entries.take(5).forEach { entry ->
                                 BiosMenuItemRow(
                                     label = entry.title,
                                     rightTag = entry.rightTag,
@@ -218,7 +260,7 @@ fun BiosMainMenuScreen(
                                 )
                             }
                             BiosDoubleDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            entries.drop(4).forEach { entry ->
+                            entries.drop(5).forEach { entry ->
                                 BiosMenuItemRow(
                                     label = entry.title,
                                     rightTag = entry.rightTag,
@@ -346,7 +388,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.1.1",
+            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.6",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)

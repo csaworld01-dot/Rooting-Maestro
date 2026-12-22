@@ -84,11 +84,38 @@ class RootShellManager(private val context: Context) {
             else -> selinuxRaw
         }
 
-        // 1) Standalone maestro-su probe (zero Magisk dependency)
+        // 1) Standalone maestro-su probe + HONEST takeover verification
         val maestroPath = MaestroSuEngine.MAESTRO_SU_PATHS.firstOrNull { path ->
             runCatching { File(path).exists() }.getOrDefault(false)
         }
-        if (maestroPath != null) {
+        val daemonOnline = if (maestroPath != null) {
+            runCatching {
+                execProcess(listOf(maestroPath, "--status"), timeoutSec = 4L).exitCode == 0
+            }.getOrDefault(false)
+        } else false
+        val sbinSuVer = runCatching {
+            if (File("/sbin/su").exists()) {
+                execProcess(listOf("/sbin/su", "-v"), timeoutSec = 4L).stdout.trim()
+            } else ""
+        }.getOrDefault("")
+        val takeoverInfo = if (maestroPath != null) {
+            parseKeyValueLines(
+                runCatching {
+                    execProcess(listOf(maestroPath, "--takeover-check"), timeoutSec = 4L).stdout
+                }.getOrDefault("")
+            )
+        } else emptyMap()
+        val sbinSuIsMaestro = sbinSuVer.contains("maestro-su", ignoreCase = true) ||
+            takeoverInfo["sbin_su_is_maestro"] == "1"
+        val sbinSuTarget = takeoverInfo["sbin_su_target"].orEmpty()
+        val bootHookInstalled = takeoverInfo["boot_script_installed"] == "1" ||
+            runCatching { File("/data/adb/service.d/00-maestro-takeover.sh").exists() }.getOrDefault(false)
+        val takeoverActive = daemonOnline && sbinSuIsMaestro
+        val magiskBinaryPresent = runCatching {
+            File("/sbin/magisk").exists() || File("/data/adb/magisk").exists()
+        }.getOrDefault(false)
+
+        if (maestroPath != null && daemonOnline && takeoverActive) {
             val mId = runCatching {
                 execProcess(listOf(maestroPath, "-c", "id"), timeoutSec = 8L)
             }.getOrNull()
@@ -102,16 +129,23 @@ class RootShellManager(private val context: Context) {
                 }.getOrDefault("").ifBlank { selinux }
                 return@withContext RootAccessState(
                     status = RootStatusLevel.GRANTED,
-                    suPathFound = maestroPath,
+                    suPathFound = "/sbin/su",
                     providerName = "maestro-su",
                     providerVersion = mVer,
                     isStandaloneMaestroSu = true,
+                    maestroDaemonOnline = true,
+                    sbinSuTarget = sbinSuTarget.ifBlank { maestroPath },
+                    sbinSuIsMaestro = true,
+                    defaultSuVersion = sbinSuVer.ifBlank { mVer },
+                    bootTakeoverInstalled = bootHookInstalled,
+                    takeoverActive = true,
+                    magiskStillHandlingPrompts = false,
                     moduleRootDir = MaestroSuEngine.MAESTRO_MODULES_DIR,
                     uidLine = mUid,
                     selinuxMode = mSelinux,
                     installerBinary = MaestroSuEngine.MAESTRO_MOD_BIN,
                     checkedPaths = checked,
-                    diagnosticMessage = "Standalone maestro-su daemon active! Running fully separated from Magisk under ${MaestroSuEngine.MAESTRO_HOME}.",
+                    diagnosticMessage = "Takeover ACTIVE: maestrod is online and /sbin/su routes to maestro-su. Root prompts appear in Rooting Maestro first.",
                     lastCheckedMs = System.currentTimeMillis()
                 )
             }
@@ -145,11 +179,12 @@ class RootShellManager(private val context: Context) {
             }.getOrDefault("")
             val status = if (maestroPath != null || foundPath != null) RootStatusLevel.DENIED_OR_UNAVAILABLE else RootStatusLevel.NOT_ROOTED
             val msg = when {
-                maestroPath != null -> "maestro-su found at $maestroPath, but maestrod daemon is offline or denied this UID."
+                maestroPath != null && !daemonOnline -> "maestro-su binary found at $maestroPath, but maestrod daemon is offline. Tap Bootstrap & Take Over SU."
+                maestroPath != null -> "maestro-su found at $maestroPath, but /sbin/su is not taken over yet or UID denied."
                 cwmPkgInstalled && !legacySuEnabled -> "ClockworkMod Superuser ($CWM_SUPERUSER_PKG) detected. Enable Legacy SU in Settings or Root Manager to make it compatible with Rooting Maestro."
                 cwmPkgInstalled && legacySuEnabled && foundPath != null -> "Legacy SU mode active: ClockworkMod Superuser ($foundPath) detected, but root prompt was denied or timed out."
                 foundPath != null -> "External su detected at $foundPath, but root access was denied or timed out."
-                else -> "No maestro-su or external su binary found. Compile & integrate maestro-su (see maestro-su Engine card below) into boot/ramdisk for standalone uid=0."
+                else -> "No maestro-su or external su binary found. Compile & integrate maestro-su into boot/ramdisk for standalone uid=0."
             }
             return@withContext RootAccessState(
                 status = status,
@@ -163,6 +198,13 @@ class RootShellManager(private val context: Context) {
                 providerVersion = null,
                 isStandaloneMaestroSu = false,
                 legacySuCompatActive = legacySuEnabled && cwmPkgInstalled,
+                maestroDaemonOnline = daemonOnline,
+                sbinSuTarget = sbinSuTarget,
+                sbinSuIsMaestro = sbinSuIsMaestro,
+                defaultSuVersion = sbinSuVer,
+                bootTakeoverInstalled = bootHookInstalled,
+                takeoverActive = false,
+                magiskStillHandlingPrompts = magiskBinaryPresent || sbinSuVer.contains("MAGISK", ignoreCase = true),
                 moduleRootDir = MaestroSuEngine.MAESTRO_MODULES_DIR,
                 uidLine = nonRootId.ifBlank { idAttempt?.stderr?.trim().orEmpty() },
                 selinuxMode = selinux,
@@ -219,11 +261,14 @@ class RootShellManager(private val context: Context) {
             else -> Triple("Superuser (su)", verOut.ifBlank { null }, null)
         }
 
+        val stillOnMagisk = providerName == "Magisk" || magiskBinaryPresent || sbinSuVer.contains("MAGISK", ignoreCase = true)
         val cwmCompatActive = legacySuEnabled && isCwmBinary
         val diagMessage = when {
-            cwmCompatActive -> "Legacy SU compatibility active for ClockworkMod Superuser ($suCmd). Shell commands, power controls, and root checks use legacy su fallback; /data/adb/modules is optional on pre-systemless roots."
-            isCwmBinary && !legacySuEnabled -> "ClockworkMod Superuser detected at $suCmd. Enable Legacy SU in Safety & Settings or Root Manager for full compatibility with Rooting Maestro."
-            else -> "External root ($providerName) active. You can bootstrap Rooting Maestro's standalone ${MaestroSuEngine.MAESTRO_HOME} environment below."
+            stillOnMagisk && maestroPath != null -> "WARNING: Still on Magisk's Superuser. maestro-su is installed, but /sbin/su still routes to Magisk (or maestrod is offline). Tap Bootstrap & Take Over SU."
+            stillOnMagisk -> "WARNING: Still on Magisk's Superuser. Tap Bootstrap & Take Over SU so Rooting Maestro handles prompts instead of Magisk."
+            cwmCompatActive -> "Legacy SU compatibility active for ClockworkMod Superuser ($suCmd). Shell commands, power controls, and root checks use legacy su fallback."
+            isCwmBinary && !legacySuEnabled -> "ClockworkMod Superuser detected at $suCmd. Enable Legacy SU in Safety & Settings or Root Manager for full compatibility."
+            else -> "External root ($providerName) active. Tap Bootstrap & Take Over SU to hand prompt control to maestro-su."
         }
 
         RootAccessState(
@@ -233,6 +278,13 @@ class RootShellManager(private val context: Context) {
             providerVersion = providerVer,
             isStandaloneMaestroSu = false,
             legacySuCompatActive = cwmCompatActive,
+            maestroDaemonOnline = daemonOnline,
+            sbinSuTarget = sbinSuTarget,
+            sbinSuIsMaestro = sbinSuIsMaestro,
+            defaultSuVersion = sbinSuVer.ifBlank { verOut },
+            bootTakeoverInstalled = bootHookInstalled,
+            takeoverActive = false,
+            magiskStillHandlingPrompts = stillOnMagisk,
             moduleRootDir = "/data/adb/modules",
             uidLine = uidLine,
             selinuxMode = rootSelinux,
@@ -241,6 +293,17 @@ class RootShellManager(private val context: Context) {
             diagnosticMessage = diagMessage,
             lastCheckedMs = System.currentTimeMillis()
         )
+    }
+
+    private fun parseKeyValueLines(raw: String): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        raw.lineSequence().forEach { line ->
+            val idx = line.indexOf('=')
+            if (idx > 0) {
+                map[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
+            }
+        }
+        return map
     }
 
     /**

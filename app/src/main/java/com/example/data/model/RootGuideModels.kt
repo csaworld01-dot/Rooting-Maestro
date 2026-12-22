@@ -353,6 +353,7 @@ data class CpuBenchResult(
 enum class MaterialTab(val label: String) {
     HOME("Home"),
     ROOT("Root"),
+    SUPERUSER("Superuser"),
     MODULES("Store"),
     FINDER("Finder"),
     GUIDE("Guide"),
@@ -363,6 +364,7 @@ enum class MaterialTab(val label: String) {
 enum class BiosScreen {
     MAIN_MENU,
     ROOT_MANAGER,
+    SUPERUSER,
     MODULE_STORE,
     LIFE_SAVER_MENU,
     FILE_FINDER,
@@ -395,6 +397,13 @@ data class RootAccessState(
     val providerVersion: String? = null,
     val isStandaloneMaestroSu: Boolean = false,
     val legacySuCompatActive: Boolean = false,
+    val maestroDaemonOnline: Boolean = false,
+    val sbinSuTarget: String = "",
+    val sbinSuIsMaestro: Boolean = false,
+    val defaultSuVersion: String = "",
+    val bootTakeoverInstalled: Boolean = false,
+    val takeoverActive: Boolean = false,
+    val magiskStillHandlingPrompts: Boolean = false,
     val moduleRootDir: String = "/data/adb/modules",
     val uidLine: String = "",
     val selinuxMode: String = "Unknown",
@@ -416,6 +425,39 @@ data class MaestroSuBundleInfo(
     val binaryAssetName: String? = null,
     val binaryBundled: Boolean = false,
     val binaryInstalledOnDevice: Boolean = false
+)
+
+enum class SuPolicyDecision(val id: String, val label: String) {
+    ALLOW("allow", "Allow"),
+    DENY("deny", "Deny"),
+    ASK("ask", "Ask Every Time");
+
+    companion object {
+        fun fromId(raw: String?): SuPolicyDecision = when (raw?.trim()?.lowercase()) {
+            "allow" -> ALLOW
+            "deny" -> DENY
+            else -> ASK
+        }
+    }
+}
+
+data class SuperuserAppPolicy(
+    val uid: Int,
+    val packageName: String,
+    val appName: String,
+    val decision: SuPolicyDecision,
+    val rememberForever: Boolean,
+    val lastUpdatedMs: Long
+)
+
+data class SuperuserRequestLog(
+    val id: String,
+    val timestampMs: Long,
+    val uid: Int,
+    val packageName: String,
+    val appName: String,
+    val granted: Boolean,
+    val commandPreview: String
 )
 
 data class MaestroSuPolicyEntry(

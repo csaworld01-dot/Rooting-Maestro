@@ -26,9 +26,11 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -169,6 +171,71 @@ fun MaterialDashboardScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // Honest SU Takeover Status Card (NO fake success)
+            if (state.rootAccess.takeoverActive || state.rootAccess.magiskStillHandlingPrompts) {
+                item {
+                    val isTakenOver = state.rootAccess.takeoverActive
+                    val accent = if (isTakenOver) Color(0xFF10B981) else Color(0xFFF59E0B)
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = accent.copy(alpha = 0.12f)
+                        ),
+                        border = BorderStroke(1.5.dp, accent.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onNavigateTab(MaterialTab.SUPERUSER) }
+                            .testTag("home_su_takeover_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isTakenOver) Icons.Filled.Security else Icons.Filled.Warning,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isTakenOver) "Running Maestro-su"
+                                    else "WARNING: Still on Magisk's Superuser",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = accent
+                                )
+                                Text(
+                                    text = if (isTakenOver) "maestrod online • /sbin/su -> maestro-su • Tap to manage apps"
+                                    else "Magisk is still handling root prompts. Tap to open Superuser & take over.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Open Superuser tab",
+                                tint = accent,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
@@ -351,10 +418,12 @@ fun MaterialDashboardScreen(
                     ) {
                         QuickTile(
                             title = "Root Manager",
-                            subtitle = when (state.rootAccess.status) {
-                                com.example.data.model.RootStatusLevel.GRANTED -> "uid=0 ready"
-                                com.example.data.model.RootStatusLevel.DENIED_OR_UNAVAILABLE -> "su denied"
-                                com.example.data.model.RootStatusLevel.NOT_ROOTED -> "No su found"
+                            subtitle = when {
+                                state.rootAccess.takeoverActive -> "Maestro-su"
+                                state.rootAccess.magiskStillHandlingPrompts -> "Magisk active!"
+                                state.rootAccess.status == com.example.data.model.RootStatusLevel.GRANTED -> "uid=0 ready"
+                                state.rootAccess.status == com.example.data.model.RootStatusLevel.DENIED_OR_UNAVAILABLE -> "su denied"
+                                state.rootAccess.status == com.example.data.model.RootStatusLevel.NOT_ROOTED -> "No su found"
                                 else -> "su & modules"
                             },
                             icon = Icons.Filled.AdminPanelSettings,
