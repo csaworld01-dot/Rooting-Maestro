@@ -426,12 +426,6 @@ object GuideContentRepository {
             title = "Warranty & Knox Fuse",
             description = "Some OEMs (notably Samsung Knox e-fuse) permanently trip a hardware flag when unlocking, disabling certain vendor apps forever.",
             severity = RiskLevel.HIGH
-        ),
-        SafetyNotice(
-            id = "safe_edu",
-            title = "Educational Reference Only",
-            description = "Rooting Maestro never exploits, flashes, or modifies your phone. Every command shown is executed manually by you via official tools.",
-            severity = RiskLevel.LOW
         )
     )
 
