@@ -52,11 +52,53 @@ class RootShellManager(private val context: Context) {
     )
 
     /**
-     * Checks filesystem candidates and attempts a real `su -c id` call.
-     * On unrooted devices this honestly reports NOT_ROOTED or DENIED_OR_UNAVAILABLE.
+     * Checks Rooting Maestro's own standalone `maestro-su` binary FIRST, completely
+     * separated from Magisk. Only falls back to external `su` providers if `maestro-su`
+     * is not yet installed/running as uid=0.
      */
     suspend fun checkRootAccess(): RootAccessState = withContext(Dispatchers.IO) {
-        val checked = SU_CANDIDATE_PATHS.toMutableList()
+        val checked = (MaestroSuEngine.MAESTRO_SU_PATHS + SU_CANDIDATE_PATHS).toMutableList()
+        val selinuxRaw = execProcess(listOf("sh", "-c", "getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null"), 4L)
+            .stdout.trim()
+        val selinux = when (selinuxRaw.lowercase()) {
+            "enforcing", "1" -> "Enforcing"
+            "permissive", "0" -> "Permissive"
+            "" -> "Restricted"
+            else -> selinuxRaw
+        }
+
+        // 1) Standalone maestro-su probe (zero Magisk dependency)
+        val maestroPath = MaestroSuEngine.MAESTRO_SU_PATHS.firstOrNull { path ->
+            runCatching { File(path).exists() }.getOrDefault(false)
+        }
+        if (maestroPath != null) {
+            val mId = runCatching {
+                execProcess(listOf(maestroPath, "-c", "id"), timeoutSec = 8L)
+            }.getOrNull()
+            val mUid = mId?.stdout?.trim().orEmpty()
+            if (mId != null && mId.exitCode == 0 && mUid.contains("uid=0")) {
+                val mVer = execProcess(listOf(maestroPath, "-v"), 4L).stdout.trim()
+                    .ifBlank { MaestroSuEngine.MAESTRO_VERSION }
+                val mSelinux = execProcess(listOf(maestroPath, "-c", "getenforce 2>/dev/null"), 5L)
+                    .stdout.trim().ifBlank { selinux }
+                return@withContext RootAccessState(
+                    status = RootStatusLevel.GRANTED,
+                    suPathFound = maestroPath,
+                    providerName = "maestro-su",
+                    providerVersion = mVer,
+                    isStandaloneMaestroSu = true,
+                    moduleRootDir = MaestroSuEngine.MAESTRO_MODULES_DIR,
+                    uidLine = mUid,
+                    selinuxMode = mSelinux,
+                    installerBinary = MaestroSuEngine.MAESTRO_MOD_BIN,
+                    checkedPaths = checked,
+                    diagnosticMessage = "Standalone maestro-su daemon active! Running fully separated from Magisk under ${MaestroSuEngine.MAESTRO_HOME}.",
+                    lastCheckedMs = System.currentTimeMillis()
+                )
+            }
+        }
+
+        // 2) Fallback probe for external su providers (for migration or bootstrapping maestro-su)
         var foundPath = SU_CANDIDATE_PATHS.firstOrNull { path ->
             runCatching { File(path).exists() }.getOrDefault(false)
         }
@@ -70,15 +112,6 @@ class RootShellManager(private val context: Context) {
             }
         }
 
-        val selinuxRaw = execProcess(listOf("sh", "-c", "getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null"), 4L)
-            .stdout.trim()
-        val selinux = when (selinuxRaw.lowercase()) {
-            "enforcing", "1" -> "Enforcing"
-            "permissive", "0" -> "Permissive"
-            "" -> "Restricted"
-            else -> selinuxRaw
-        }
-
         val suCmd = foundPath ?: "su"
         val idAttempt = runCatching {
             execProcess(listOf(suCmd, "-c", "id"), timeoutSec = COMMAND_TIMEOUT_SEC)
@@ -89,17 +122,23 @@ class RootShellManager(private val context: Context) {
 
         if (!isRootGranted) {
             val nonRootId = execProcess(listOf("sh", "-c", "id"), 4L).stdout.trim()
-            val status = if (foundPath != null) RootStatusLevel.DENIED_OR_UNAVAILABLE else RootStatusLevel.NOT_ROOTED
-            val msg = if (foundPath != null) {
-                "su binary detected at $foundPath, but root access was denied, timed out, or not granted by your superuser daemon."
-            } else {
-                "No su binary found in standard paths or PATH. Flash Magisk, KernelSU, or APatch to grant uid=0 access for live module flashing and root shell actions."
+            val status = if (maestroPath != null || foundPath != null) RootStatusLevel.DENIED_OR_UNAVAILABLE else RootStatusLevel.NOT_ROOTED
+            val msg = when {
+                maestroPath != null -> "maestro-su found at $maestroPath, but maestrod daemon is offline or denied this UID."
+                foundPath != null -> "External su detected at $foundPath, but root access was denied or timed out."
+                else -> "No maestro-su or external su binary found. Compile & integrate maestro-su (see maestro-su Engine card below) into boot/ramdisk for standalone uid=0."
             }
             return@withContext RootAccessState(
                 status = status,
-                suPathFound = foundPath,
-                providerName = if (foundPath != null) "su present (denied)" else "Unrooted",
+                suPathFound = maestroPath ?: foundPath,
+                providerName = when {
+                    maestroPath != null -> "maestro-su (offline)"
+                    foundPath != null -> "su present (denied)"
+                    else -> "Unrooted"
+                },
                 providerVersion = null,
+                isStandaloneMaestroSu = false,
+                moduleRootDir = MaestroSuEngine.MAESTRO_MODULES_DIR,
                 uidLine = nonRootId.ifBlank { idAttempt?.stderr?.trim().orEmpty() },
                 selinuxMode = selinux,
                 installerBinary = null,
@@ -109,7 +148,7 @@ class RootShellManager(private val context: Context) {
             )
         }
 
-        // Real root granted — probe exact provider & module installer binary
+        // External root granted — probe provider & installer binary
         val verOut = execProcess(listOf(suCmd, "-v"), 6L).stdout.trim()
         val magiskCheck = execProcess(listOf(suCmd, "-c", "command -v magisk && magisk -v 2>/dev/null"), 6L).stdout.trim()
         val ksuCheck = execProcess(listOf(suCmd, "-c", "command -v ksud || [ -x /data/adb/ksud ] && echo /data/adb/ksud"), 6L).stdout.trim()
@@ -135,24 +174,29 @@ class RootShellManager(private val context: Context) {
             suPathFound = foundPath ?: suCmd,
             providerName = providerName,
             providerVersion = providerVer,
+            isStandaloneMaestroSu = false,
+            moduleRootDir = "/data/adb/modules",
             uidLine = uidLine,
             selinuxMode = rootSelinux,
             installerBinary = installerBin,
             checkedPaths = checked,
-            diagnosticMessage = "Live superuser access verified ($providerName). Privileged shell and /data/adb/modules management unlocked.",
+            diagnosticMessage = "External root ($providerName) active. You can bootstrap Rooting Maestro's standalone ${MaestroSuEngine.MAESTRO_HOME} environment below.",
             lastCheckedMs = System.currentTimeMillis()
         )
     }
 
     /**
-     * Reads real installed modules from /data/adb/modules via su.
-     * Returns an empty list if root is not granted or directory is empty.
+     * Reads real installed modules from either `/data/adb/maestro/modules` (standalone maestro-su)
+     * or `/data/adb/modules` (external root provider).
      */
-    suspend fun loadInstalledModules(suPath: String?): Result<List<InstalledModule>> = withContext(Dispatchers.IO) {
+    suspend fun loadInstalledModules(
+        suPath: String?,
+        moduleRootDir: String = "/data/adb/modules"
+    ): Result<List<InstalledModule>> = withContext(Dispatchers.IO) {
         val su = suPath ?: "su"
         val script = """
-            if [ ! -d /data/adb/modules ]; then exit 0; fi
-            for d in /data/adb/modules/*; do
+            if [ ! -d "$moduleRootDir" ]; then exit 0; fi
+            for d in "$moduleRootDir"/*; do
               [ -d "${'$'}d" ] || continue
               id="${'$'}(basename "${'$'}d")"
               echo "===MOD_BEGIN:${'$'}id==="
@@ -168,7 +212,7 @@ class RootShellManager(private val context: Context) {
 
         if (res.exitCode != 0) {
             return@withContext Result.failure(
-                IllegalStateException(res.stderr.ifBlank { "Unable to list /data/adb/modules (exit ${res.exitCode})" })
+                IllegalStateException(res.stderr.ifBlank { "Unable to list $moduleRootDir (exit ${res.exitCode})" })
             )
         }
         Result.success(parseModulesDump(res.stdout))
@@ -217,14 +261,19 @@ class RootShellManager(private val context: Context) {
         return modules.sortedBy { it.name.lowercase() }
     }
 
-    suspend fun toggleModuleDisabled(suPath: String?, moduleId: String, disable: Boolean): Result<String> =
+    suspend fun toggleModuleDisabled(
+        suPath: String?,
+        moduleId: String,
+        disable: Boolean,
+        moduleRootDir: String = "/data/adb/modules"
+    ): Result<String> =
         withContext(Dispatchers.IO) {
             val safeId = sanitizeModuleId(moduleId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid module id"))
             val cmd = if (disable) {
-                "touch /data/adb/modules/$safeId/disable"
+                "touch $moduleRootDir/$safeId/disable"
             } else {
-                "rm -f /data/adb/modules/$safeId/disable"
+                "rm -f $moduleRootDir/$safeId/disable"
             }
             val res = execProcess(listOf(suPath ?: "su", "-c", cmd), COMMAND_TIMEOUT_SEC)
             if (res.exitCode == 0) {
@@ -234,14 +283,19 @@ class RootShellManager(private val context: Context) {
             }
         }
 
-    suspend fun toggleModuleRemoval(suPath: String?, moduleId: String, markRemove: Boolean): Result<String> =
+    suspend fun toggleModuleRemoval(
+        suPath: String?,
+        moduleId: String,
+        markRemove: Boolean,
+        moduleRootDir: String = "/data/adb/modules"
+    ): Result<String> =
         withContext(Dispatchers.IO) {
             val safeId = sanitizeModuleId(moduleId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid module id"))
             val cmd = if (markRemove) {
-                "touch /data/adb/modules/$safeId/remove"
+                "touch $moduleRootDir/$safeId/remove"
             } else {
-                "rm -f /data/adb/modules/$safeId/remove"
+                "rm -f $moduleRootDir/$safeId/remove"
             }
             val res = execProcess(listOf(suPath ?: "su", "-c", cmd), COMMAND_TIMEOUT_SEC)
             if (res.exitCode == 0) {
@@ -309,6 +363,17 @@ class RootShellManager(private val context: Context) {
         }
         val su = rootState.suPathFound ?: "su"
         val script = when (rootState.providerName) {
+            "maestro-su" -> """
+                echo "=== Standalone maestro-su Unroot Helper ==="
+                if [ -d ${MaestroSuEngine.MAESTRO_HOME} ]; then
+                  echo "Listing ${MaestroSuEngine.MAESTRO_HOME}:"
+                  ls -la ${MaestroSuEngine.MAESTRO_HOME} 2>&1 || true
+                  rm -rf ${MaestroSuEngine.MAESTRO_MODULES_DIR}/* 2>/dev/null || true
+                  echo "Cleared standalone modules. To finish removing maestrod, restore stock boot.img/init_boot.img via Fastboot and delete ${MaestroSuEngine.MAESTRO_HOME}."
+                else
+                  echo "${MaestroSuEngine.MAESTRO_HOME} not present."
+                fi
+            """.trimIndent()
             "Magisk" -> """
                 echo "=== Magisk Unroot Helper ==="
                 if command -v magisk >/dev/null 2>&1; then
@@ -463,6 +528,7 @@ class RootShellManager(private val context: Context) {
 
             val escapedPath = tempZip.absolutePath.replace("'", "'\\''")
             val installCmd = when {
+                bin.contains("maestro-mod") -> "sh '$bin' '$escapedPath'"
                 bin.contains("ksud") -> "'$bin' module install '$escapedPath'"
                 bin.contains("apd") -> "'$bin' module install '$escapedPath'"
                 else -> "'$bin' --install-module '$escapedPath'"

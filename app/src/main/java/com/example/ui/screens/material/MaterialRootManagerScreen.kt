@@ -95,6 +95,9 @@ fun MaterialRootManagerScreen(
     onPowerAction: (PowerAction) -> Unit,
     onUnroot: () -> Unit,
     onClearUnrootOutput: () -> Unit,
+    onBootstrapMaestroSu: () -> Unit,
+    onCopyMaestroAsset: (String, String) -> Unit,
+    onSetMaestroUidPolicy: (Int, Boolean) -> Unit,
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
     onClearZipState: () -> Unit,
@@ -212,6 +215,14 @@ fun MaterialRootManagerScreen(
                             onCheckRoot = onCheckRoot,
                             onRequestUnroot = { showUnrootConfirm = true },
                             onClearUnrootOutput = onClearUnrootOutput
+                        )
+                    }
+                    item {
+                        MaestroSuEngineCard(
+                            state = state,
+                            onBootstrap = onBootstrapMaestroSu,
+                            onCopyAsset = onCopyMaestroAsset,
+                            onSetUidPolicy = onSetMaestroUidPolicy
                         )
                     }
                     item {

@@ -370,12 +370,29 @@ data class RootAccessState(
     val suPathFound: String? = null,
     val providerName: String = "None detected",
     val providerVersion: String? = null,
+    val isStandaloneMaestroSu: Boolean = false,
+    val moduleRootDir: String = "/data/adb/modules",
     val uidLine: String = "",
     val selinuxMode: String = "Unknown",
     val installerBinary: String? = null,
     val checkedPaths: List<String> = emptyList(),
-    val diagnosticMessage: String = "Tap \"Check Root\" to probe su binaries and request superuser status.",
+    val diagnosticMessage: String = "Tap \"Check Root\" to probe maestro-su and external su binaries.",
     val lastCheckedMs: Long = 0L
+)
+
+data class MaestroSuBundleInfo(
+    val version: String,
+    val socketName: String,
+    val homeDir: String,
+    val sourceBytes: Long,
+    val sourceSha256: String,
+    val installScriptSha256: String,
+    val environmentBootstrapped: Boolean
+)
+
+data class MaestroSuPolicyEntry(
+    val uid: Int,
+    val allow: Boolean
 )
 
 data class InstalledModule(

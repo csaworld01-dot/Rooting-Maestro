@@ -16,6 +16,8 @@ import com.example.data.model.ImageAnalysisState
 import com.example.data.model.InstalledModule
 import com.example.data.model.LifeSaverSection
 import com.example.data.model.LineageWebLookupResult
+import com.example.data.model.MaestroSuBundleInfo
+import com.example.data.model.MaestroSuPolicyEntry
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.MaterialTab
 import com.example.data.model.ModuleStoreCategory
@@ -40,6 +42,7 @@ import com.example.data.repository.DeviceInfoProvider
 import com.example.data.repository.ExactFileMatcher
 import com.example.data.repository.GuideContentRepository
 import com.example.data.repository.LineageLookupService
+import com.example.data.repository.MaestroSuEngine
 import com.example.data.repository.ModuleStoreService
 import com.example.data.repository.RootShellManager
 import com.example.data.repository.WebLookupService
@@ -99,6 +102,11 @@ data class MaestroUiState(
     val moduleZipState: ModuleZipState = ModuleZipState.Idle,
     val unrootRunning: Boolean = false,
     val unrootOutput: String? = null,
+    // Standalone maestro-su engine state
+    val maestroBundleInfo: MaestroSuBundleInfo? = null,
+    val maestroPolicies: List<MaestroSuPolicyEntry> = emptyList(),
+    val maestroBootstrapRunning: Boolean = false,
+    val maestroBootstrapLog: String? = null,
     // Web Module Store state
     val moduleStoreCategory: ModuleStoreCategory = ModuleStoreCategory.ALL,
     val moduleStoreSearchQuery: String = "",
@@ -130,6 +138,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private val deviceInfoProvider = DeviceInfoProvider(application.applicationContext)
     private val bootImageAnalyzer = BootImageAnalyzer(application.applicationContext)
     private val rootShellManager = RootShellManager(application.applicationContext)
+    private val maestroSuEngine = MaestroSuEngine(application.applicationContext)
 
     private val initialReport = deviceInfoProvider.inspectDevice()
     private val _uiState = MutableStateFlow(
@@ -144,6 +153,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     val events: SharedFlow<MaestroUiEvent> = _events.asSharedFlow()
 
     init {
+        viewModelScope.launch {
+            val info = maestroSuEngine.inspectBundledAssets()
+            _uiState.update { it.copy(maestroBundleInfo = info) }
+        }
         viewModelScope.launch {
             preferences.settingsFlow.collect { stored ->
                 _uiState.update { state ->
@@ -481,8 +494,15 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             }
             if (fresh.status == RootStatusLevel.GRANTED) {
                 refreshInstalledModules()
+                refreshMaestroPolicies()
             } else {
-                _uiState.update { it.copy(installedModules = emptyList(), modulesError = null) }
+                _uiState.update {
+                    it.copy(
+                        installedModules = emptyList(),
+                        modulesError = null,
+                        maestroPolicies = emptyList()
+                    )
+                }
             }
         }
     }
@@ -492,7 +512,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         if (access.status != RootStatusLevel.GRANTED) return
         _uiState.update { it.copy(modulesLoading = true, modulesError = null) }
         viewModelScope.launch {
-            val result = rootShellManager.loadInstalledModules(access.suPathFound)
+            val result = rootShellManager.loadInstalledModules(access.suPathFound, access.moduleRootDir)
             result.fold(
                 onSuccess = { list ->
                     _uiState.update { it.copy(installedModules = list, modulesLoading = false) }
@@ -501,7 +521,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     _uiState.update {
                         it.copy(
                             modulesLoading = false,
-                            modulesError = err.message ?: "Failed to read /data/adb/modules"
+                            modulesError = err.message ?: "Failed to read ${access.moduleRootDir}"
                         )
                     }
                 }
@@ -510,9 +530,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleInstalledModuleDisabled(moduleId: String, disable: Boolean) {
-        val su = _uiState.value.rootAccess.suPathFound
+        val access = _uiState.value.rootAccess
         viewModelScope.launch {
-            val result = rootShellManager.toggleModuleDisabled(su, moduleId, disable)
+            val result = rootShellManager.toggleModuleDisabled(access.suPathFound, moduleId, disable, access.moduleRootDir)
             result.fold(
                 onSuccess = { msg ->
                     _events.emit(MaestroUiEvent.ShowMessage(msg))
@@ -526,9 +546,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleInstalledModuleRemoval(moduleId: String, markRemove: Boolean) {
-        val su = _uiState.value.rootAccess.suPathFound
+        val access = _uiState.value.rootAccess
         viewModelScope.launch {
-            val result = rootShellManager.toggleModuleRemoval(su, moduleId, markRemove)
+            val result = rootShellManager.toggleModuleRemoval(access.suPathFound, moduleId, markRemove, access.moduleRootDir)
             result.fold(
                 onSuccess = { msg ->
                     _events.emit(MaestroUiEvent.ShowMessage(msg))
@@ -538,6 +558,78 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Failed to update module"))
                 }
             )
+        }
+    }
+
+    // --- Standalone maestro-su Engine ---
+    fun bootstrapMaestroSu() {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound
+        if (access.status != RootStatusLevel.GRANTED || su == null || _uiState.value.maestroBootstrapRunning) return
+        _uiState.update { it.copy(maestroBootstrapRunning = true, maestroBootstrapLog = null) }
+        viewModelScope.launch {
+            val res = maestroSuEngine.bootstrapEnvironment(su)
+            val bundle = maestroSuEngine.inspectBundledAssets()
+            res.fold(
+                onSuccess = { out ->
+                    _uiState.update {
+                        it.copy(
+                            maestroBootstrapRunning = false,
+                            maestroBootstrapLog = out,
+                            maestroBundleInfo = bundle
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage("Bootstrapped /data/adb/maestro environment!"))
+                    refreshMaestroPolicies()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            maestroBootstrapRunning = false,
+                            maestroBootstrapLog = err.message ?: "Bootstrap failed.",
+                            maestroBundleInfo = bundle
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage("maestro-su bootstrap failed."))
+                }
+            )
+        }
+    }
+
+    fun refreshMaestroPolicies() {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED) return
+        viewModelScope.launch {
+            val policies = maestroSuEngine.loadPolicies(su)
+            _uiState.update { it.copy(maestroPolicies = policies) }
+        }
+    }
+
+    fun setMaestroUidPolicy(uid: Int, allow: Boolean) {
+        val su = _uiState.value.rootAccess.suPathFound ?: return
+        viewModelScope.launch {
+            val res = maestroSuEngine.setUidPolicy(su, uid, allow)
+            res.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    refreshMaestroPolicies()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Policy update failed"))
+                }
+            )
+        }
+    }
+
+    fun copyMaestroAsset(assetPath: String, label: String) {
+        viewModelScope.launch {
+            val text = maestroSuEngine.readAssetText(assetPath)
+            if (text.isNotBlank()) {
+                _events.emit(MaestroUiEvent.CopyCommand(text, label))
+            } else {
+                _events.emit(MaestroUiEvent.ShowMessage("Asset unavailable: $assetPath"))
+            }
         }
     }
 

@@ -108,6 +108,8 @@ fun AwardBiosRootShell(
                         onRunShellCommand = viewModel::runShellCommand,
                         onPowerAction = viewModel::executePowerAction,
                         onUnroot = viewModel::requestUnroot,
+                        onBootstrapMaestroSu = viewModel::bootstrapMaestroSu,
+                        onCopyMaestroAsset = viewModel::copyMaestroAsset,
                         onPickModuleZip = onPickModuleZip,
                         onInstallInspectedZip = viewModel::installInspectedModuleZip,
                         onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) }

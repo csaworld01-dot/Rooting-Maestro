@@ -50,6 +50,8 @@ fun BiosRootManagerScreen(
     onRunShellCommand: (String) -> Unit,
     onPowerAction: (PowerAction) -> Unit,
     onUnroot: () -> Unit,
+    onBootstrapMaestroSu: () -> Unit,
+    onCopyMaestroAsset: (String, String) -> Unit,
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
     onOpenStore: () -> Unit,
@@ -211,13 +213,61 @@ fun BiosRootManagerScreen(
                 }
 
                 BiosDoubleDivider()
+                state.maestroBundleInfo?.let { b ->
+                    Text(
+                        text = "ENGINE  : ${b.version}",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = if (state.rootAccess.isStandaloneMaestroSu) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+                    )
+                    Text(
+                        text = "SOCKET  : @${b.socketName} | HOME: ${b.homeDir}",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaCyan
+                    )
+                    Text(
+                        text = "C SHA256: ${b.sourceSha256.take(20)}…",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                    if (isRooted) {
+                        BiosActionBar(
+                            label = if (state.maestroBootstrapRunning) "[ BOOTSTRAPPING... ]" else "[ BOOTSTRAP /data/adb/maestro ]",
+                            highlight = true,
+                            onClick = onBootstrapMaestroSu,
+                            testTag = "bios_bootstrap_maestro_button"
+                        )
+                    }
+                    state.maestroBootstrapLog?.let { log ->
+                        Text(
+                            text = log.take(240),
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaGreen
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        BiosActionBar(
+                            label = "[ COPY .C ]",
+                            highlight = false,
+                            onClick = { onCopyMaestroAsset("maestro_su/maestro_su.c", "maestro_su.c") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        BiosActionBar(
+                            label = "[ COPY .SH ]",
+                            highlight = false,
+                            onClick = { onCopyMaestroAsset("maestro_su/install_maestro_su.sh", "install_maestro_su.sh") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                BiosDoubleDivider()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "/data/adb/modules (${state.installedModules.size})",
+                        text = "${state.rootAccess.moduleRootDir} (${state.installedModules.size})",
                         style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
                         color = AwardBiosColors.VgaYellow
                     )
