@@ -93,6 +93,7 @@ data class MaestroUiState(
     val benchRunning: Boolean = false,
     val benchResult: CpuBenchResult? = null,
     val devFlagUnlocked: Boolean = false,
+    val legacySuEnabled: Boolean = false,
     val statusBannerText: String? = null,
     // Root Manager state
     val rootAccess: RootAccessState = RootAccessState(),
@@ -177,7 +178,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         completedStepIds = stored.completedStepIds,
                         bookmarkedCommandIds = stored.bookmarkedCommandIds,
                         biosScanlinesEnabled = stored.biosScanlinesEnabled,
-                        devFlagUnlocked = stored.devFlagUnlocked
+                        devFlagUnlocked = stored.devFlagUnlocked,
+                        legacySuEnabled = stored.legacySuEnabled
                     )
                 }
             }
@@ -207,6 +209,23 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val next = !_uiState.value.biosScanlinesEnabled
         _uiState.update { it.copy(biosScanlinesEnabled = next) }
         viewModelScope.launch { preferences.setBiosScanlines(next) }
+    }
+
+    fun toggleLegacySu() {
+        val next = !_uiState.value.legacySuEnabled
+        _uiState.update { it.copy(legacySuEnabled = next) }
+        viewModelScope.launch {
+            preferences.setLegacySuEnabled(next)
+            _events.emit(
+                MaestroUiEvent.ShowMessage(
+                    if (next) "Legacy SU enabled: ClockworkMod Superuser compatibility active"
+                    else "Legacy SU disabled"
+                )
+            )
+        }
+        if (_uiState.value.rootAccess.status != RootStatusLevel.UNKNOWN) {
+            checkRootAccess()
+        }
     }
 
     fun selectMaterialTab(tab: MaterialTab) {
@@ -527,7 +546,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             it.copy(rootAccess = it.rootAccess.copy(status = RootStatusLevel.CHECKING))
         }
         viewModelScope.launch {
-            val fresh = rootShellManager.checkRootAccess()
+            val fresh = rootShellManager.checkRootAccess(legacySuEnabled = _uiState.value.legacySuEnabled)
             _uiState.update {
                 it.copy(
                     rootAccess = fresh,
@@ -686,7 +705,12 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val useRoot = _uiState.value.shellRunAsRoot && access.status == RootStatusLevel.GRANTED
         _uiState.update { it.copy(shellRunning = true) }
         viewModelScope.launch {
-            val entry = rootShellManager.executeCommand(trimmed, useRoot, access.suPathFound)
+            val entry = rootShellManager.executeCommand(
+                command = trimmed,
+                asRoot = useRoot,
+                suPath = access.suPathFound,
+                legacySuEnabled = _uiState.value.legacySuEnabled
+            )
             _uiState.update { state ->
                 state.copy(
                     shellRunning = false,

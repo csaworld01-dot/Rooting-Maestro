@@ -91,6 +91,7 @@ fun MaterialRootManagerScreen(
     onToggleModuleRemoval: (String, Boolean) -> Unit,
     onRunShellCommand: (String) -> Unit,
     onToggleShellAsRoot: (Boolean) -> Unit,
+    onToggleLegacySu: () -> Unit,
     onClearShellHistory: () -> Unit,
     onPowerAction: (PowerAction) -> Unit,
     onUnroot: () -> Unit,
@@ -223,6 +224,13 @@ fun MaterialRootManagerScreen(
                             onBootstrap = onBootstrapMaestroSu,
                             onCopyAsset = onCopyMaestroAsset,
                             onSetUidPolicy = onSetMaestroUidPolicy
+                        )
+                    }
+                    item {
+                        LegacySuCompatCard(
+                            enabled = state.legacySuEnabled,
+                            activeOnDevice = state.rootAccess.legacySuCompatActive,
+                            onToggle = onToggleLegacySu
                         )
                     }
                     item {
@@ -591,6 +599,75 @@ private fun RootStatusCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LegacySuCompatCard(
+    enabled: Boolean,
+    activeOnDevice: Boolean,
+    onToggle: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(
+            1.dp,
+            if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("root_legacy_su_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Legacy SU",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (activeOnDevice) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF10B981).copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "COMPAT ACTIVE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF10B981),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "enable this option and the old superuser by Clockworkmod will be compatible with Rooting Maestro",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.testTag("root_toggle_legacy_su")
+            )
         }
     }
 }

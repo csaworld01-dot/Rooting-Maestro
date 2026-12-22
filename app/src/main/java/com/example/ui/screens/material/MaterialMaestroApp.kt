@@ -256,6 +256,7 @@ fun MaterialMaestroApp(
                                 onToggleModuleRemoval = viewModel::toggleInstalledModuleRemoval,
                                 onRunShellCommand = viewModel::runShellCommand,
                                 onToggleShellAsRoot = viewModel::setShellRunAsRoot,
+                                onToggleLegacySu = viewModel::toggleLegacySu,
                                 onClearShellHistory = viewModel::clearShellHistory,
                                 onPowerAction = viewModel::executePowerAction,
                                 onUnroot = viewModel::requestUnroot,
@@ -320,6 +321,7 @@ fun MaterialMaestroApp(
                                 onSelectDesignMode = viewModel::setDesignMode,
                                 onSelectDarkPref = viewModel::setDarkPref,
                                 onToggleBiosScanlines = viewModel::toggleBiosScanlines,
+                                onToggleLegacySu = viewModel::toggleLegacySu,
                                 onResetProgress = viewModel::resetProgress
                             )
                         }

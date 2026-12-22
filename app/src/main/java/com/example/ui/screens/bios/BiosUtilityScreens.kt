@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -315,6 +316,7 @@ fun BiosPartitionMapScreen(
 @Composable
 fun BiosSafetyScreen(
     state: MaestroUiState,
+    onToggleLegacySu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -331,6 +333,47 @@ fun BiosSafetyScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (state.legacySuEnabled) AwardBiosColors.VgaGreen else AwardBiosColors.VgaCyan
+                        )
+                        .background(AwardBiosColors.VgaDarkBlue)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (state.rootAccess.legacySuCompatActive) "Legacy SU [COMPAT ACTIVE]" else "Legacy SU",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = if (state.legacySuEnabled) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+                    )
+                    Text(
+                        text = "enable this option and the old superuser by Clockworkmod will be compatible with Rooting Maestro",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, if (state.legacySuEnabled) AwardBiosColors.VgaYellow else AwardBiosColors.VgaCyan)
+                            .background(if (state.legacySuEnabled) AwardBiosColors.VgaRedBar else AwardBiosColors.VgaDarkBlue)
+                            .clickable(onClick = onToggleLegacySu)
+                            .padding(horizontal = 8.dp)
+                            .testTag("bios_safety_toggle_legacy_su"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (state.legacySuEnabled) "[ LEGACY SU : ENABLED  ]" else "[ LEGACY SU : DISABLED ]",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = if (state.legacySuEnabled) AwardBiosColors.VgaYellow else AwardBiosColors.VgaWhite
+                        )
+                    }
+                }
+                BiosDoubleDivider()
                 state.safetyNotices.forEach { notice ->
                     val badgeColor = when (notice.severity) {
                         RiskLevel.CRITICAL -> AwardBiosColors.VgaBrightRed

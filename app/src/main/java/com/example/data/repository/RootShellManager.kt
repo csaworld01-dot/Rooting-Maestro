@@ -40,6 +40,15 @@ class RootShellManager(private val context: Context) {
             "/data/adb/ksu/bin/su",
             "/data/adb/ap/bin/su"
         )
+        private val LEGACY_CWM_SU_PATHS = listOf(
+            "/system/xbin/su",
+            "/system/bin/su",
+            "/sbin/su",
+            "/system/bin/.ext/.su",
+            "/su/bin/su",
+            "/system/su"
+        )
+        private const val CWM_SUPERUSER_PKG = "com.koushikdutta.superuser"
         private const val COMMAND_TIMEOUT_SEC = 15L
         private const val INSTALL_TIMEOUT_SEC = 120L
         private const val MAX_OUTPUT_CHARS = 32_000
@@ -57,8 +66,14 @@ class RootShellManager(private val context: Context) {
      * separated from Magisk. Only falls back to external `su` providers if `maestro-su`
      * is not yet installed/running as uid=0.
      */
-    suspend fun checkRootAccess(): RootAccessState = withContext(Dispatchers.IO) {
-        val checked = (MaestroSuEngine.MAESTRO_SU_PATHS + SU_CANDIDATE_PATHS).toMutableList()
+    suspend fun checkRootAccess(legacySuEnabled: Boolean = false): RootAccessState = withContext(Dispatchers.IO) {
+        val candidatePaths = if (legacySuEnabled) {
+            (LEGACY_CWM_SU_PATHS + SU_CANDIDATE_PATHS).distinct()
+        } else {
+            SU_CANDIDATE_PATHS
+        }
+        val checked = (MaestroSuEngine.MAESTRO_SU_PATHS + candidatePaths).distinct().toMutableList()
+        val cwmPkgInstalled = isCwmSuperuserInstalled()
         val selinuxRaw = runCatching {
             execProcess(listOf("sh", "-c", "getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null"), 4L).stdout.trim()
         }.getOrDefault("")
@@ -102,8 +117,8 @@ class RootShellManager(private val context: Context) {
             }
         }
 
-        // 2) Fallback probe for external su providers (for migration or bootstrapping maestro-su)
-        var foundPath = SU_CANDIDATE_PATHS.firstOrNull { path ->
+        // 2) Fallback probe for external su providers (including ClockworkMod Superuser when Legacy SU is enabled)
+        var foundPath = candidatePaths.firstOrNull { path ->
             runCatching { File(path).exists() }.getOrDefault(false)
         }
 
@@ -119,9 +134,7 @@ class RootShellManager(private val context: Context) {
         }
 
         val suCmd = foundPath ?: "su"
-        val idAttempt = runCatching {
-            execProcess(listOf(suCmd, "-c", "id"), timeoutSec = COMMAND_TIMEOUT_SEC)
-        }.getOrNull()
+        val idAttempt = execSuCommandCompat(suCmd, "id", COMMAND_TIMEOUT_SEC, legacySuEnabled)
 
         val uidLine = idAttempt?.stdout?.trim().orEmpty()
         val isRootGranted = idAttempt != null && idAttempt.exitCode == 0 && uidLine.contains("uid=0")
@@ -133,6 +146,8 @@ class RootShellManager(private val context: Context) {
             val status = if (maestroPath != null || foundPath != null) RootStatusLevel.DENIED_OR_UNAVAILABLE else RootStatusLevel.NOT_ROOTED
             val msg = when {
                 maestroPath != null -> "maestro-su found at $maestroPath, but maestrod daemon is offline or denied this UID."
+                cwmPkgInstalled && !legacySuEnabled -> "ClockworkMod Superuser ($CWM_SUPERUSER_PKG) detected. Enable Legacy SU in Settings or Root Manager to make it compatible with Rooting Maestro."
+                cwmPkgInstalled && legacySuEnabled && foundPath != null -> "Legacy SU mode active: ClockworkMod Superuser ($foundPath) detected, but root prompt was denied or timed out."
                 foundPath != null -> "External su detected at $foundPath, but root access was denied or timed out."
                 else -> "No maestro-su or external su binary found. Compile & integrate maestro-su (see maestro-su Engine card below) into boot/ramdisk for standalone uid=0."
             }
@@ -141,11 +156,13 @@ class RootShellManager(private val context: Context) {
                 suPathFound = maestroPath ?: foundPath,
                 providerName = when {
                     maestroPath != null -> "maestro-su (offline)"
+                    cwmPkgInstalled -> if (legacySuEnabled) "ClockworkMod Superuser (denied)" else "ClockworkMod Superuser (Legacy SU off)"
                     foundPath != null -> "su present (denied)"
                     else -> "Unrooted"
                 },
                 providerVersion = null,
                 isStandaloneMaestroSu = false,
+                legacySuCompatActive = legacySuEnabled && cwmPkgInstalled,
                 moduleRootDir = MaestroSuEngine.MAESTRO_MODULES_DIR,
                 uidLine = nonRootId.ifBlank { idAttempt?.stderr?.trim().orEmpty() },
                 selinuxMode = selinux,
@@ -158,20 +175,28 @@ class RootShellManager(private val context: Context) {
 
         // External root granted — probe provider & installer binary
         val verOut = runCatching {
-            execProcess(listOf(suCmd, "-v"), 6L).stdout.trim()
+            val v1 = execProcess(listOf(suCmd, "-v"), 6L).stdout.trim()
+            if (v1.isNotBlank() || !legacySuEnabled) v1
+            else execProcess(listOf(suCmd, "--version"), 6L).stdout.trim()
         }.getOrDefault("")
         val magiskCheck = runCatching {
-            execProcess(listOf(suCmd, "-c", "command -v magisk && magisk -v 2>/dev/null"), 6L).stdout.trim()
+            execSuCommandCompat(suCmd, "command -v magisk && magisk -v 2>/dev/null", 6L, legacySuEnabled)?.stdout?.trim().orEmpty()
         }.getOrDefault("")
         val ksuCheck = runCatching {
-            execProcess(listOf(suCmd, "-c", "command -v ksud || ([ -x /data/adb/ksud ] && echo /data/adb/ksud)"), 6L).stdout.trim()
+            execSuCommandCompat(suCmd, "command -v ksud || ([ -x /data/adb/ksud ] && echo /data/adb/ksud)", 6L, legacySuEnabled)?.stdout?.trim().orEmpty()
         }.getOrDefault("")
         val apatchCheck = runCatching {
-            execProcess(listOf(suCmd, "-c", "command -v apd || ([ -x /data/adb/apd ] && echo /data/adb/apd)"), 6L).stdout.trim()
+            execSuCommandCompat(suCmd, "command -v apd || ([ -x /data/adb/apd ] && echo /data/adb/apd)", 6L, legacySuEnabled)?.stdout?.trim().orEmpty()
         }.getOrDefault("")
         val rootSelinux = runCatching {
-            execProcess(listOf(suCmd, "-c", "getenforce 2>/dev/null"), 5L).stdout.trim()
+            execSuCommandCompat(suCmd, "getenforce 2>/dev/null", 5L, legacySuEnabled)?.stdout?.trim().orEmpty()
         }.getOrDefault("").ifBlank { selinux }
+
+        val isCwmBinary = cwmPkgInstalled ||
+            verOut.contains("koushikdutta", ignoreCase = true) ||
+            verOut.contains("cm-su", ignoreCase = true) ||
+            verOut.contains("clockworkmod", ignoreCase = true) ||
+            verOut.contains("superuser", ignoreCase = true)
 
         val (providerName, providerVer, installerBin) = when {
             magiskCheck.isNotBlank() || verOut.contains("MAGISK", ignoreCase = true) -> {
@@ -184,7 +209,21 @@ class RootShellManager(private val context: Context) {
             apatchCheck.isNotBlank() || verOut.contains("APatch", ignoreCase = true) -> {
                 Triple("APatch", verOut.ifBlank { "Detected" }, apatchCheck.lineSequence().firstOrNull()?.trim() ?: "/data/adb/apd")
             }
+            isCwmBinary -> {
+                Triple(
+                    if (legacySuEnabled) "ClockworkMod Superuser (Legacy)" else "ClockworkMod Superuser",
+                    verOut.ifBlank { "Legacy su" },
+                    null
+                )
+            }
             else -> Triple("Superuser (su)", verOut.ifBlank { null }, null)
+        }
+
+        val cwmCompatActive = legacySuEnabled && isCwmBinary
+        val diagMessage = when {
+            cwmCompatActive -> "Legacy SU compatibility active for ClockworkMod Superuser ($suCmd). Shell commands, power controls, and root checks use legacy su fallback; /data/adb/modules is optional on pre-systemless roots."
+            isCwmBinary && !legacySuEnabled -> "ClockworkMod Superuser detected at $suCmd. Enable Legacy SU in Safety & Settings or Root Manager for full compatibility with Rooting Maestro."
+            else -> "External root ($providerName) active. You can bootstrap Rooting Maestro's standalone ${MaestroSuEngine.MAESTRO_HOME} environment below."
         }
 
         RootAccessState(
@@ -193,12 +232,13 @@ class RootShellManager(private val context: Context) {
             providerName = providerName,
             providerVersion = providerVer,
             isStandaloneMaestroSu = false,
+            legacySuCompatActive = cwmCompatActive,
             moduleRootDir = "/data/adb/modules",
             uidLine = uidLine,
             selinuxMode = rootSelinux,
             installerBinary = installerBin,
             checkedPaths = checked,
-            diagnosticMessage = "External root ($providerName) active. You can bootstrap Rooting Maestro's standalone ${MaestroSuEngine.MAESTRO_HOME} environment below.",
+            diagnosticMessage = diagMessage,
             lastCheckedMs = System.currentTimeMillis()
         )
     }
@@ -331,23 +371,29 @@ class RootShellManager(private val context: Context) {
     suspend fun executeCommand(
         command: String,
         asRoot: Boolean,
-        suPath: String?
+        suPath: String?,
+        legacySuEnabled: Boolean = false
     ): ShellHistoryEntry = withContext(Dispatchers.IO) {
         val clean = command.trim()
-        val cmdList = if (asRoot) {
-            listOf(suPath ?: "su", "-c", clean)
-        } else {
-            listOf("sh", "-c", clean)
-        }
-        val res = runCatching { execProcess(cmdList, timeoutSec = COMMAND_TIMEOUT_SEC) }
-            .getOrElse { err ->
-                RawExecResult(
+        val res = if (asRoot) {
+            execSuCommandCompat(suPath ?: "su", clean, COMMAND_TIMEOUT_SEC, legacySuEnabled)
+                ?: RawExecResult(
                     exitCode = -1,
                     stdout = "",
-                    stderr = err.message ?: "Process launch failed",
+                    stderr = "Process launch failed",
                     durationMs = 0L
                 )
-            }
+        } else {
+            runCatching { execProcess(listOf("sh", "-c", clean), timeoutSec = COMMAND_TIMEOUT_SEC) }
+                .getOrElse { err ->
+                    RawExecResult(
+                        exitCode = -1,
+                        stdout = "",
+                        stderr = err.message ?: "Process launch failed",
+                        durationMs = 0L
+                    )
+                }
+        }
         ShellHistoryEntry(
             id = System.nanoTime(),
             command = clean,
@@ -428,6 +474,14 @@ class RootShellManager(private val context: Context) {
                 else
                   echo "apd binary not found. Flash stock boot.img via Fastboot to fully remove APatch."
                 fi
+            """.trimIndent()
+            "ClockworkMod Superuser (Legacy)", "ClockworkMod Superuser" -> """
+                echo "=== ClockworkMod Superuser (Legacy SU) Unroot Check ==="
+                echo "Detected su binary: $su"
+                ls -la "$su" 2>&1 || true
+                [ -f /system/app/Superuser.apk ] && echo "Found /system/app/Superuser.apk"
+                [ -d /data/data/$CWM_SUPERUSER_PKG ] && echo "Found /data/data/$CWM_SUPERUSER_PKG"
+                echo "Legacy system-partition su requires flashing a matched stock system/boot image or using Superuser app cleanup. Refusing destructive rm without backup."
             """.trimIndent()
             else -> """
                 echo "=== Generic su Unroot Check ==="
@@ -564,6 +618,44 @@ class RootShellManager(private val context: Context) {
         } finally {
             runCatching { tempZip.delete() }
         }
+    }
+
+    private fun isCwmSuperuserInstalled(): Boolean {
+        val hasPkg = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(CWM_SUPERUSER_PKG, 0)
+            true
+        }.getOrDefault(false)
+        if (hasPkg) return true
+        return runCatching {
+            File("/system/app/Superuser.apk").exists() || File("/system/priv-app/Superuser.apk").exists()
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Runs a root command via `su -c <cmd>`. When Legacy SU compatibility is enabled
+     * for older ClockworkMod Superuser builds, falls back to `su 0 sh -c <cmd>` if `-c`
+     * rejects or prints a usage error.
+     */
+    private fun execSuCommandCompat(
+        suCmd: String,
+        command: String,
+        timeoutSec: Long,
+        legacySuEnabled: Boolean
+    ): RawExecResult? {
+        val primary = runCatching {
+            execProcess(listOf(suCmd, "-c", command), timeoutSec = timeoutSec)
+        }.getOrNull()
+        if (!legacySuEnabled || primary == null || primary.exitCode == 0) return primary
+
+        val looksLikeFlagError = primary.stderr.contains("usage", ignoreCase = true) ||
+            primary.stderr.contains("unknown option", ignoreCase = true) ||
+            primary.stderr.contains("invalid option", ignoreCase = true)
+        if (!looksLikeFlagError && primary.stdout.isNotBlank()) return primary
+
+        return runCatching {
+            execProcess(listOf(suCmd, "0", "sh", "-c", command), timeoutSec = timeoutSec)
+        }.getOrNull()?.takeIf { it.exitCode == 0 } ?: primary
     }
 
     private fun sanitizeModuleId(raw: String): String? =

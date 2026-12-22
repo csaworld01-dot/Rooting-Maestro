@@ -107,6 +107,7 @@ fun AwardBiosRootShell(
                         onRefreshModules = viewModel::refreshInstalledModules,
                         onToggleModuleDisabled = viewModel::toggleInstalledModuleDisabled,
                         onRunShellCommand = viewModel::runShellCommand,
+                        onToggleLegacySu = viewModel::toggleLegacySu,
                         onPowerAction = viewModel::executePowerAction,
                         onUnroot = viewModel::requestUnroot,
                         onBootstrapMaestroSu = viewModel::bootstrapMaestroSu,
@@ -178,7 +179,10 @@ fun AwardBiosRootShell(
                         onCopyCommand = viewModel::copyCommand
                     )
                     BiosScreen.PARTITION_MAP -> BiosPartitionMapScreen(state = state)
-                    BiosScreen.SAFETY -> BiosSafetyScreen(state = state)
+                    BiosScreen.SAFETY -> BiosSafetyScreen(
+                        state = state,
+                        onToggleLegacySu = viewModel::toggleLegacySu
+                    )
                     BiosScreen.TROUBLESHOOT -> BiosTroubleshootScreen(state = state)
                 }
 

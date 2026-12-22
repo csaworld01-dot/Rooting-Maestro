@@ -394,6 +394,7 @@ data class RootAccessState(
     val providerName: String = "None detected",
     val providerVersion: String? = null,
     val isStandaloneMaestroSu: Boolean = false,
+    val legacySuCompatActive: Boolean = false,
     val moduleRootDir: String = "/data/adb/modules",
     val uidLine: String = "",
     val selinuxMode: String = "Unknown",

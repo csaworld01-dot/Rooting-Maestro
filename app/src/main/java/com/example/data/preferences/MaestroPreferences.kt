@@ -25,7 +25,8 @@ data class StoredSettings(
     val completedStepIds: Set<String> = emptySet(),
     val bookmarkedCommandIds: Set<String> = emptySet(),
     val biosScanlinesEnabled: Boolean = true,
-    val devFlagUnlocked: Boolean = false
+    val devFlagUnlocked: Boolean = false,
+    val legacySuEnabled: Boolean = false
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -39,6 +40,7 @@ class MaestroPreferences(private val context: Context) {
         val BOOKMARKED_CMDS = stringSetPreferencesKey("bookmarked_command_ids")
         val BIOS_SCANLINES = booleanPreferencesKey("bios_scanlines_enabled")
         val DEV_FLAG_UNLOCKED = booleanPreferencesKey("maestro_dev_flag_unlocked")
+        val LEGACY_SU_ENABLED = booleanPreferencesKey("legacy_su_enabled")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -50,7 +52,8 @@ class MaestroPreferences(private val context: Context) {
             completedStepIds = prefs[Keys.COMPLETED_STEPS] ?: emptySet(),
             bookmarkedCommandIds = prefs[Keys.BOOKMARKED_CMDS] ?: emptySet(),
             biosScanlinesEnabled = prefs[Keys.BIOS_SCANLINES] ?: true,
-            devFlagUnlocked = prefs[Keys.DEV_FLAG_UNLOCKED] ?: false
+            devFlagUnlocked = prefs[Keys.DEV_FLAG_UNLOCKED] ?: false,
+            legacySuEnabled = prefs[Keys.LEGACY_SU_ENABLED] ?: false
         )
     }
 
@@ -76,6 +79,10 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setDevFlagUnlocked(unlocked: Boolean) {
         context.maestroDataStore.edit { it[Keys.DEV_FLAG_UNLOCKED] = unlocked }
+    }
+
+    suspend fun setLegacySuEnabled(enabled: Boolean) {
+        context.maestroDataStore.edit { it[Keys.LEGACY_SU_ENABLED] = enabled }
     }
 
     suspend fun toggleStepCompleted(stepId: String) {

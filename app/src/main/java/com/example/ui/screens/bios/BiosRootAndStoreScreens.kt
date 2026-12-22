@@ -48,6 +48,7 @@ fun BiosRootManagerScreen(
     onRefreshModules: () -> Unit,
     onToggleModuleDisabled: (String, Boolean) -> Unit,
     onRunShellCommand: (String) -> Unit,
+    onToggleLegacySu: () -> Unit,
     onPowerAction: (PowerAction) -> Unit,
     onUnroot: () -> Unit,
     onBootstrapMaestroSu: () -> Unit,
@@ -258,6 +259,36 @@ fun BiosRootManagerScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+
+                BiosDoubleDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (state.legacySuEnabled) AwardBiosColors.VgaGreen else AwardBiosColors.VgaCyan
+                        )
+                        .background(AwardBiosColors.VgaDarkBlue)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (state.rootAccess.legacySuCompatActive) "Legacy SU [COMPAT ACTIVE]" else "Legacy SU",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = if (state.legacySuEnabled) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+                    )
+                    Text(
+                        text = "enable this option and the old superuser by Clockworkmod will be compatible with Rooting Maestro",
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                    BiosActionBar(
+                        label = if (state.legacySuEnabled) "[ LEGACY SU : ENABLED  ]" else "[ LEGACY SU : DISABLED ]",
+                        highlight = state.legacySuEnabled,
+                        onClick = onToggleLegacySu,
+                        testTag = "bios_toggle_legacy_su"
+                    )
                 }
 
                 BiosDoubleDivider()

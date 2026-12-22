@@ -48,6 +48,7 @@ fun MaterialHelpScreen(
     onSelectDesignMode: (UiDesignMode) -> Unit,
     onSelectDarkPref: (MaterialDarkPref) -> Unit,
     onToggleBiosScanlines: () -> Unit,
+    onToggleLegacySu: () -> Unit,
     onResetProgress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -128,6 +129,34 @@ fun MaterialHelpScreen(
                                 checked = state.biosScanlinesEnabled,
                                 onCheckedChange = { onToggleBiosScanlines() },
                                 modifier = Modifier.testTag("toggle_bios_scanlines")
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Legacy SU",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "enable this option and the old superuser by Clockworkmod will be compatible with Rooting Maestro",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.legacySuEnabled,
+                                onCheckedChange = { onToggleLegacySu() },
+                                modifier = Modifier.testTag("toggle_legacy_su")
                             )
                         }
                         OutlinedButton(
