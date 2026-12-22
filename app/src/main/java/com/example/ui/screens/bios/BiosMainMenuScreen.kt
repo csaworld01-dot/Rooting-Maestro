@@ -1,6 +1,8 @@
 package com.example.ui.screens.bios
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -9,15 +11,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import com.example.data.model.BiosScreen
 import com.example.data.model.UiDesignMode
 import com.example.ui.components.BiosAsciiProgressBar
@@ -43,6 +50,7 @@ fun BiosMainMenuScreen(
     onNavigate: (BiosScreen) -> Unit,
     onResetProgress: () -> Unit,
     onSwitchDesign: (UiDesignMode) -> Unit,
+    onCopyCommand: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val entries = listOf(
@@ -265,6 +273,73 @@ fun BiosMainMenuScreen(
                         style = BiosTextStyles.Body,
                         color = AwardBiosColors.VgaCyan
                     )
+                }
+            }
+        }
+
+        // CSPRNG Entropy Radar (graduated from Lab)
+        val entropyState = remember { mutableStateOf(com.example.ui.screens.material.measureCsprngEntropy()) }
+        BiosFrameBox(
+            title = "CSPRNG ENTROPY RADAR [LIVE]",
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val (bits, nonce) = entropyState.value
+                Text(
+                    text = String.format(Locale.US, "ENTROPY: %.3f / 8.000 bits/byte (4 KB sample)", bits),
+                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                    color = AwardBiosColors.VgaGreen
+                )
+                Text(
+                    text = "NONCE  : ${nonce.take(24)}…",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaCyan)
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .clickable {
+                                entropyState.value = com.example.ui.screens.material.measureCsprngEntropy()
+                            }
+                            .padding(horizontal = 8.dp)
+                            .testTag("bios_home_entropy_sample"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "[ RESAMPLE 4KB ]",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaCyan
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaYellow)
+                            .background(AwardBiosColors.VgaRedBar)
+                            .clickable { onCopyCommand(nonce, "CSPRNG Nonce") }
+                            .padding(horizontal = 8.dp)
+                            .testTag("bios_home_entropy_copy"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "[ COPY NONCE ]",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaYellow
+                        )
+                    }
                 }
             }
         }

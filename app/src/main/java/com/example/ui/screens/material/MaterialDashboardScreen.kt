@@ -68,6 +68,7 @@ fun MaterialDashboardScreen(
     onSelectDesignMode: (UiDesignMode) -> Unit,
     onNavigateTab: (MaterialTab) -> Unit,
     onOpenStep: (String) -> Unit,
+    onCopyText: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -510,6 +511,11 @@ fun MaterialDashboardScreen(
                     }
                 }
             }
+            // CSPRNG Entropy Radar (graduated from Lab)
+            item {
+                EntropyRadarLabCard(onCopyText = onCopyText)
+            }
+
             // About Rooting Maestro (Material 3 Home only)
             item {
                 Card(

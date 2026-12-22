@@ -209,7 +209,7 @@ fun MaterialLabScreen(
                         }
                         Text(
                             text = when {
-                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 8 experimental test features are unlocked below."
+                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 7 experimental test features are unlocked below."
                                 easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.1.1-LAB to unlock."
                                 else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.1.1-LAB badge 7 times to unlock."
                             },
@@ -532,17 +532,12 @@ fun MaterialLabScreen(
                 }
             }
 
-            // Lab 6: CSPRNG & Shannon Entropy Radar
-            item {
-                EntropyRadarLabCard(onCopyText = onCopyText)
-            }
-
-            // Lab 7: Live read-only getprop Radar
+            // Lab 6: Live read-only getprop Radar
             item {
                 LiveGetPropExplorerCard(onCopyText = onCopyText)
             }
 
-            // Lab 8: JVM Heap & GC Pulse
+            // Lab 7: JVM Heap & GC Pulse
             item {
                 HeapTelemetryLabCard()
             }
@@ -561,7 +556,6 @@ private fun LockedLabVaultCard() {
         "CPU SHA-256 Stress Pulse",
         "Quick SHA-256 String Hasher",
         "Sandbox & Build Diagnostic Dump",
-        "CSPRNG & Shannon Entropy Radar",
         "Live Read-Only getprop Radar",
         "JVM Heap & GC Telemetry Pulse"
     )
@@ -594,7 +588,7 @@ private fun LockedLabVaultCard() {
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "MAESTRO_DEV=0  •  8 test features disabled",
+                        text = "MAESTRO_DEV=0  •  7 test features disabled",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = MaterialTheme.colorScheme.tertiary
                     )

@@ -98,7 +98,8 @@ fun AwardBiosRootShell(
                         onSelectIndex = viewModel::selectBiosMainIndex,
                         onNavigate = viewModel::navigateBios,
                         onResetProgress = viewModel::resetProgress,
-                        onSwitchDesign = viewModel::setDesignMode
+                        onSwitchDesign = viewModel::setDesignMode,
+                        onCopyCommand = viewModel::copyCommand
                     )
                     BiosScreen.ROOT_MANAGER -> BiosRootManagerScreen(
                         state = state,

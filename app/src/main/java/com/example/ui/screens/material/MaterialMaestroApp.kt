@@ -245,7 +245,8 @@ fun MaterialMaestroApp(
                                 state = state,
                                 onSelectDesignMode = viewModel::setDesignMode,
                                 onNavigateTab = viewModel::selectMaterialTab,
-                                onOpenStep = viewModel::openGuideStepInMaterial
+                                onOpenStep = viewModel::openGuideStepInMaterial,
+                                onCopyText = viewModel::copyCommand
                             )
                             MaterialTab.ROOT -> MaterialRootManagerScreen(
                                 state = state,
