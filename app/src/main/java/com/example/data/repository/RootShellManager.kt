@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import com.example.data.model.InstalledModule
 import com.example.data.model.ModuleZipInspection
@@ -58,8 +59,9 @@ class RootShellManager(private val context: Context) {
      */
     suspend fun checkRootAccess(): RootAccessState = withContext(Dispatchers.IO) {
         val checked = (MaestroSuEngine.MAESTRO_SU_PATHS + SU_CANDIDATE_PATHS).toMutableList()
-        val selinuxRaw = execProcess(listOf("sh", "-c", "getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null"), 4L)
-            .stdout.trim()
+        val selinuxRaw = runCatching {
+            execProcess(listOf("sh", "-c", "getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null"), 4L).stdout.trim()
+        }.getOrDefault("")
         val selinux = when (selinuxRaw.lowercase()) {
             "enforcing", "1" -> "Enforcing"
             "permissive", "0" -> "Permissive"
@@ -77,10 +79,12 @@ class RootShellManager(private val context: Context) {
             }.getOrNull()
             val mUid = mId?.stdout?.trim().orEmpty()
             if (mId != null && mId.exitCode == 0 && mUid.contains("uid=0")) {
-                val mVer = execProcess(listOf(maestroPath, "-v"), 4L).stdout.trim()
-                    .ifBlank { MaestroSuEngine.MAESTRO_VERSION }
-                val mSelinux = execProcess(listOf(maestroPath, "-c", "getenforce 2>/dev/null"), 5L)
-                    .stdout.trim().ifBlank { selinux }
+                val mVer = runCatching {
+                    execProcess(listOf(maestroPath, "-v"), 4L).stdout.trim()
+                }.getOrDefault("").ifBlank { MaestroSuEngine.MAESTRO_VERSION }
+                val mSelinux = runCatching {
+                    execProcess(listOf(maestroPath, "-c", "getenforce 2>/dev/null"), 5L).stdout.trim()
+                }.getOrDefault("").ifBlank { selinux }
                 return@withContext RootAccessState(
                     status = RootStatusLevel.GRANTED,
                     suPathFound = maestroPath,
@@ -104,8 +108,10 @@ class RootShellManager(private val context: Context) {
         }
 
         if (foundPath == null) {
-            val whichRes = execProcess(listOf("sh", "-c", "command -v su"), timeoutSec = 4L)
-            val candidate = whichRes.stdout.trim().lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }
+            val whichRes = runCatching {
+                execProcess(listOf("sh", "-c", "command -v su"), timeoutSec = 4L)
+            }.getOrNull()
+            val candidate = whichRes?.stdout?.trim()?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
             if (candidate != null) {
                 foundPath = candidate
                 if (candidate !in checked) checked.add(candidate)
@@ -121,7 +127,9 @@ class RootShellManager(private val context: Context) {
         val isRootGranted = idAttempt != null && idAttempt.exitCode == 0 && uidLine.contains("uid=0")
 
         if (!isRootGranted) {
-            val nonRootId = execProcess(listOf("sh", "-c", "id"), 4L).stdout.trim()
+            val nonRootId = runCatching {
+                execProcess(listOf("sh", "-c", "id"), 4L).stdout.trim()
+            }.getOrDefault("")
             val status = if (maestroPath != null || foundPath != null) RootStatusLevel.DENIED_OR_UNAVAILABLE else RootStatusLevel.NOT_ROOTED
             val msg = when {
                 maestroPath != null -> "maestro-su found at $maestroPath, but maestrod daemon is offline or denied this UID."
@@ -149,11 +157,21 @@ class RootShellManager(private val context: Context) {
         }
 
         // External root granted — probe provider & installer binary
-        val verOut = execProcess(listOf(suCmd, "-v"), 6L).stdout.trim()
-        val magiskCheck = execProcess(listOf(suCmd, "-c", "command -v magisk && magisk -v 2>/dev/null"), 6L).stdout.trim()
-        val ksuCheck = execProcess(listOf(suCmd, "-c", "command -v ksud || [ -x /data/adb/ksud ] && echo /data/adb/ksud"), 6L).stdout.trim()
-        val apatchCheck = execProcess(listOf(suCmd, "-c", "command -v apd || [ -x /data/adb/apd ] && echo /data/adb/apd"), 6L).stdout.trim()
-        val rootSelinux = execProcess(listOf(suCmd, "-c", "getenforce 2>/dev/null"), 5L).stdout.trim().ifBlank { selinux }
+        val verOut = runCatching {
+            execProcess(listOf(suCmd, "-v"), 6L).stdout.trim()
+        }.getOrDefault("")
+        val magiskCheck = runCatching {
+            execProcess(listOf(suCmd, "-c", "command -v magisk && magisk -v 2>/dev/null"), 6L).stdout.trim()
+        }.getOrDefault("")
+        val ksuCheck = runCatching {
+            execProcess(listOf(suCmd, "-c", "command -v ksud || ([ -x /data/adb/ksud ] && echo /data/adb/ksud)"), 6L).stdout.trim()
+        }.getOrDefault("")
+        val apatchCheck = runCatching {
+            execProcess(listOf(suCmd, "-c", "command -v apd || ([ -x /data/adb/apd ] && echo /data/adb/apd)"), 6L).stdout.trim()
+        }.getOrDefault("")
+        val rootSelinux = runCatching {
+            execProcess(listOf(suCmd, "-c", "getenforce 2>/dev/null"), 5L).stdout.trim()
+        }.getOrDefault("").ifBlank { selinux }
 
         val (providerName, providerVer, installerBin) = when {
             magiskCheck.isNotBlank() || verOut.contains("MAGISK", ignoreCase = true) -> {
@@ -198,19 +216,21 @@ class RootShellManager(private val context: Context) {
             if [ ! -d "$moduleRootDir" ]; then exit 0; fi
             for d in "$moduleRootDir"/*; do
               [ -d "${'$'}d" ] || continue
-              id="${'$'}(basename "${'$'}d")"
+              id="${'$'}(basename "${'$'}d" 2>/dev/null)" || continue
+              [ -n "${'$'}id" ] || continue
               echo "===MOD_BEGIN:${'$'}id==="
               [ -f "${'$'}d/disable" ] && echo "__disabled=1"
               [ -f "${'$'}d/remove" ] && echo "__remove=1"
               [ -f "${'$'}d/update" ] && echo "__update=1"
-              [ -f "${'$'}d/module.prop" ] && cat "${'$'}d/module.prop"
+              [ -f "${'$'}d/module.prop" ] && cat "${'$'}d/module.prop" 2>/dev/null
               echo "===MOD_END==="
             done
+            exit 0
         """.trimIndent()
         val res = runCatching { execProcess(listOf(su, "-c", script), timeoutSec = COMMAND_TIMEOUT_SEC) }
             .getOrElse { return@withContext Result.failure(it) }
 
-        if (res.exitCode != 0) {
+        if (res.exitCode != 0 && res.stdout.isBlank()) {
             return@withContext Result.failure(
                 IllegalStateException(res.stderr.ifBlank { "Unable to list $moduleRootDir (exit ${res.exitCode})" })
             )
@@ -583,9 +603,9 @@ class RootShellManager(private val context: Context) {
         outThread.start()
         errThread.start()
 
-        val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
+        val finished = process.waitForCompat(timeoutSec)
         if (!finished) {
-            process.destroyForcibly()
+            process.destroyCompat()
             outThread.join(300)
             errThread.join(300)
             return RawExecResult(
@@ -603,5 +623,44 @@ class RootShellManager(private val context: Context) {
             stderr = stderrBuf.toString(),
             durationMs = System.currentTimeMillis() - start
         )
+    }
+}
+
+/**
+ * API 24+ (Android 7.0 / 7.1.2) compatible Process.waitFor(timeout, TimeUnit).
+ * Process.waitFor(long, TimeUnit) was added in API 26 (Android 8.0) and throws
+ * NoSuchMethodError on Android 7.x devices.
+ */
+internal fun Process.waitForCompat(timeoutSec: Long): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        return waitFor(timeoutSec, TimeUnit.SECONDS)
+    }
+    val deadlineMs = System.currentTimeMillis() + (timeoutSec * 1000L)
+    while (true) {
+        try {
+            exitValue()
+            return true
+        } catch (_: IllegalThreadStateException) {
+            if (System.currentTimeMillis() >= deadlineMs) {
+                return false
+            }
+            try {
+                Thread.sleep(25L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+    }
+}
+
+/**
+ * API 24+ compatible Process.destroyForcibly() (added in API 26).
+ */
+internal fun Process.destroyCompat() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        destroyForcibly()
+    } else {
+        destroy()
     }
 }

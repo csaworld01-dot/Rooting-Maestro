@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 /**
  * Manages Rooting Maestro's own standalone `maestro-su` binary & `/data/adb/maestro/`
@@ -69,13 +68,25 @@ class MaestroSuEngine(private val context: Context) {
             tmpScript.setReadable(true, false)
             val escaped = tmpScript.absolutePath.replace("'", "'\\''")
             val proc = ProcessBuilder(listOf(suPath, "-c", "sh '$escaped'")).start()
-            val out = proc.inputStream.bufferedReader().readText()
-            val err = proc.errorStream.bufferedReader().readText()
-            val ok = proc.waitFor(20, TimeUnit.SECONDS)
+            val outBuf = StringBuilder()
+            val errBuf = StringBuilder()
+            val outThread = Thread {
+                runCatching { outBuf.append(proc.inputStream.bufferedReader().use { it.readText() }) }
+            }.apply { start() }
+            val errThread = Thread {
+                runCatching { errBuf.append(proc.errorStream.bufferedReader().use { it.readText() }) }
+            }.apply { start() }
+            val ok = proc.waitForCompat(20L)
             if (!ok) {
-                proc.destroyForcibly()
+                proc.destroyCompat()
+                outThread.join(300)
+                errThread.join(300)
                 return@withContext Result.failure(IllegalStateException("Bootstrap script timed out."))
             }
+            outThread.join(500)
+            errThread.join(500)
+            val out = outBuf.toString()
+            val err = errBuf.toString()
             val combined = buildString {
                 if (out.isNotBlank()) appendLine(out.trim())
                 if (err.isNotBlank()) appendLine(err.trim())
@@ -92,8 +103,18 @@ class MaestroSuEngine(private val context: Context) {
     suspend fun loadPolicies(suPath: String): List<MaestroSuPolicyEntry> = withContext(Dispatchers.IO) {
         runCatching {
             val proc = ProcessBuilder(listOf(suPath, "-c", "cat $MAESTRO_POLICY_FILE 2>/dev/null")).start()
-            val text = proc.inputStream.bufferedReader().readText()
-            proc.waitFor(8, TimeUnit.SECONDS)
+            val outBuf = StringBuilder()
+            val outThread = Thread {
+                runCatching { outBuf.append(proc.inputStream.bufferedReader().use { it.readText() }) }
+            }.apply { start() }
+            val ok = proc.waitForCompat(8L)
+            if (!ok) {
+                proc.destroyCompat()
+                outThread.join(300)
+                return@withContext emptyList()
+            }
+            outThread.join(500)
+            val text = outBuf.toString()
             text.lineSequence()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
@@ -118,8 +139,18 @@ class MaestroSuEngine(private val context: Context) {
         """.trimIndent()
         runCatching {
             val proc = ProcessBuilder(listOf(suPath, "-c", cmd)).start()
-            val err = proc.errorStream.bufferedReader().readText()
-            proc.waitFor(10, TimeUnit.SECONDS)
+            val errBuf = StringBuilder()
+            val errThread = Thread {
+                runCatching { errBuf.append(proc.errorStream.bufferedReader().use { it.readText() }) }
+            }.apply { start() }
+            val ok = proc.waitForCompat(10L)
+            if (!ok) {
+                proc.destroyCompat()
+                errThread.join(300)
+                error("Policy command timed out.")
+            }
+            errThread.join(500)
+            val err = errBuf.toString()
             if (proc.exitValue() == 0) "Policy saved: UID $uid -> $action"
             else error(err.ifBlank { "Exit ${proc.exitValue()}" })
         }
