@@ -28,12 +28,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ModuleBulkAction
 import com.example.data.model.ModuleStoreCategory
 import com.example.data.model.ModuleStoreLoadState
 import com.example.data.model.ModuleZipState
 import com.example.data.model.PowerAction
 import com.example.data.model.RootStatusLevel
 import com.example.data.model.StoreModuleItem
+import com.example.data.repository.MaestroSuEngine
+import com.example.data.repository.RootShellManager
 import com.example.ui.components.BiosDoubleDivider
 import com.example.ui.components.BiosFrameBox
 import com.example.ui.screens.material.formatBytes
@@ -47,6 +50,10 @@ fun BiosRootManagerScreen(
     onCheckRoot: () -> Unit,
     onRefreshModules: () -> Unit,
     onToggleModuleDisabled: (String, Boolean) -> Unit,
+    onToggleModuleRemoval: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteModuleNow: (String) -> Unit = {},
+    onSelectModuleRootDir: (String?) -> Unit = {},
+    onRunBulkModuleAction: (ModuleBulkAction) -> Unit = {},
     onRunShellCommand: (String) -> Unit,
     onToggleLegacySu: () -> Unit,
     onPowerAction: (PowerAction) -> Unit,
@@ -55,6 +62,7 @@ fun BiosRootManagerScreen(
     onCopyMaestroAsset: (String, String) -> Unit,
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
+    onClearZipState: () -> Unit = {},
     onOpenStore: () -> Unit,
     onCopyCommand: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -63,6 +71,7 @@ fun BiosRootManagerScreen(
     val isRooted = access.status == RootStatusLevel.GRANTED
     var shellCmd by rememberSaveable { mutableStateOf("id") }
     var confirmUnroot by rememberSaveable { mutableStateOf(false) }
+    var confirmDeleteModId by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -191,25 +200,80 @@ fun BiosRootManagerScreen(
 
                 when (val zs = state.moduleZipState) {
                     is ModuleZipState.Inspected -> {
-                        Text(
-                            text = "ZIP: ${zs.info.moduleName ?: zs.info.fileName} (${formatBytes(zs.info.fileSizeBytes)})",
-                            style = BiosTextStyles.BodyCompact,
-                            color = AwardBiosColors.VgaYellow
-                        )
-                        if (isRooted && zs.info.hasModuleProp) {
+                        val info = zs.info
+                        val hookFlags = buildList {
+                            if (info.hasCustomizeScript) add("customize")
+                            if (info.hasPostFsData) add("post-fs-data")
+                            if (info.hasServiceScript) add("service")
+                            if (info.hasZygisk) add("zygisk")
+                            if (info.hasSystemOverlay) add("system/")
+                        }.joinToString(", ").ifBlank { "none" }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, if (info.propLintErrors > 0) AwardBiosColors.VgaBrightRed else AwardBiosColors.VgaYellow)
+                                .background(AwardBiosColors.VgaDarkBlue)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "ZIP: ${info.moduleName ?: info.fileName} (${formatBytes(info.fileSizeBytes)})",
+                                style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                color = AwardBiosColors.VgaYellow
+                            )
+                            Text(
+                                text = "LINT: ${info.propLintSummary ?: if (info.hasModuleProp) "module.prop OK" else "NO module.prop"} | HOOKS: $hookFlags",
+                                style = BiosTextStyles.BodyCompact,
+                                color = if (info.propLintErrors > 0) AwardBiosColors.VgaBrightRed else AwardBiosColors.VgaGreen
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (isRooted && info.hasModuleProp) {
+                                BiosActionBar(
+                                    label = "[ INSTALL MODULE ]",
+                                    highlight = true,
+                                    onClick = onInstallInspectedZip,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "bios_install_zip_button"
+                                )
+                            }
                             BiosActionBar(
-                                label = "[ INSTALL SELECTED MODULE ]",
-                                highlight = true,
-                                onClick = onInstallInspectedZip
+                                label = "[ CLEAR ]",
+                                highlight = false,
+                                onClick = onClearZipState,
+                                modifier = Modifier.weight(0.5f),
+                                testTag = "bios_clear_zip_button"
                             )
                         }
                     }
+                    is ModuleZipState.Installing -> {
+                        Text(
+                            text = "INSTALLING ${zs.info.fileName}...",
+                            style = BiosTextStyles.Command.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaYellow
+                        )
+                    }
                     is ModuleZipState.InstallFinished -> {
                         Text(
-                            text = "INSTALL EXIT=${zs.exitCode}: ${zs.output.take(160)}",
+                            text = "INSTALL EXIT=${zs.exitCode}: ${zs.output.take(220)}",
                             style = BiosTextStyles.BodyCompact,
                             color = if (zs.exitCode == 0) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            BiosActionBar(
+                                label = "[ COPY LOG ]",
+                                highlight = false,
+                                onClick = { onCopyCommand(zs.output, "Install log") },
+                                modifier = Modifier.weight(1f),
+                                testTag = "bios_copy_install_log"
+                            )
+                            BiosActionBar(
+                                label = "[ CLEAR ]",
+                                highlight = false,
+                                onClick = onClearZipState,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                     else -> Unit
                 }
@@ -322,9 +386,12 @@ fun BiosRootManagerScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${state.rootAccess.moduleRootDir} (${state.installedModules.size})",
+                        text = "${state.effectiveModuleRootDir} (${state.installedModules.size})",
                         style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
-                        color = AwardBiosColors.VgaYellow
+                        color = AwardBiosColors.VgaYellow,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     if (isRooted) {
                         Text(
@@ -334,46 +401,157 @@ fun BiosRootManagerScreen(
                             modifier = Modifier
                                 .clickable(onClick = onRefreshModules)
                                 .padding(horizontal = 6.dp, vertical = 14.dp)
+                                .testTag("bios_refresh_modules_button")
                         )
                     }
                 }
+                // Directory switcher
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    BiosActionBar(
+                        label = if (state.selectedModuleRootDir == null) "[*AUTO*]" else "[ AUTO ]",
+                        highlight = state.selectedModuleRootDir == null,
+                        onClick = { onSelectModuleRootDir(null) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "bios_mod_dir_auto"
+                    )
+                    BiosActionBar(
+                        label = if (state.selectedModuleRootDir == RootShellManager.DEFAULT_MODULE_DIR) "[*ADB*]" else "[ ADB ]",
+                        highlight = state.selectedModuleRootDir == RootShellManager.DEFAULT_MODULE_DIR,
+                        onClick = { onSelectModuleRootDir(RootShellManager.DEFAULT_MODULE_DIR) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "bios_mod_dir_adb"
+                    )
+                    BiosActionBar(
+                        label = if (state.selectedModuleRootDir == MaestroSuEngine.MAESTRO_MODULES_DIR) "[*MAEST*]" else "[ MAEST ]",
+                        highlight = state.selectedModuleRootDir == MaestroSuEngine.MAESTRO_MODULES_DIR,
+                        onClick = { onSelectModuleRootDir(MaestroSuEngine.MAESTRO_MODULES_DIR) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "bios_mod_dir_maestro"
+                    )
+                }
                 if (!isRooted) {
                     Text(
-                        text = "ROOT (uid=0) REQUIRED TO LIST/TOGGLE INSTALLED MODULES.",
+                        text = "ROOT (uid=0) REQUIRED TO LIST/TOGGLE/FLASH MODULES.",
                         style = BiosTextStyles.BodyCompact,
                         color = AwardBiosColors.VgaLightGray
                     )
                 } else if (state.installedModules.isEmpty()) {
                     Text(
-                        text = "NO MODULES FOUND IN /data/adb/modules.",
+                        text = "NO MODULES FOUND IN ${state.effectiveModuleRootDir}.",
                         style = BiosTextStyles.BodyCompact,
                         color = AwardBiosColors.VgaLightGray
                     )
                 } else {
+                    val disabledCnt = state.installedModules.count { it.isDisabled }
+                    val queuedCnt = state.installedModules.count { it.isMarkedForRemoval }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        BiosActionBar(
+                            label = "[ DISABLE ALL ]",
+                            highlight = false,
+                            onClick = { onRunBulkModuleAction(ModuleBulkAction.DISABLE_ALL) },
+                            modifier = Modifier.weight(1f),
+                            testTag = "bios_modules_disable_all"
+                        )
+                        if (disabledCnt > 0) {
+                            BiosActionBar(
+                                label = "[ ENABLE ($disabledCnt) ]",
+                                highlight = false,
+                                onClick = { onRunBulkModuleAction(ModuleBulkAction.ENABLE_ALL) },
+                                modifier = Modifier.weight(1f),
+                                testTag = "bios_modules_enable_all"
+                            )
+                        }
+                        if (queuedCnt > 0) {
+                            BiosActionBar(
+                                label = "[ UNDO ($queuedCnt) ]",
+                                highlight = false,
+                                onClick = { onRunBulkModuleAction(ModuleBulkAction.CLEAR_REMOVALS) },
+                                modifier = Modifier.weight(1f),
+                                testTag = "bios_modules_clear_rem"
+                            )
+                        }
+                    }
                     state.installedModules.forEach { mod ->
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, AwardBiosColors.VgaCyan)
+                                .border(
+                                    1.dp,
+                                    if (mod.isMarkedForRemoval) AwardBiosColors.VgaBrightRed else AwardBiosColors.VgaCyan
+                                )
                                 .background(AwardBiosColors.VgaDarkBlue)
-                                .clickable { onToggleModuleDisabled(mod.id, !mod.isDisabled) }
-                                .padding(horizontal = 8.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = "${mod.name} (${mod.version})",
-                                style = BiosTextStyles.BodyCompact,
-                                color = AwardBiosColors.VgaWhite,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (mod.isDisabled) "[DISABLED]" else "[ ACTIVE ]",
-                                style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
-                                color = if (mod.isDisabled) AwardBiosColors.VgaYellow else AwardBiosColors.VgaGreen
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${mod.name} (${mod.version})",
+                                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                    color = AwardBiosColors.VgaWhite,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = when {
+                                        mod.isMarkedForRemoval -> "[RM-BOOT]"
+                                        mod.isDisabled -> "[OFF]"
+                                        else -> "[ ON ]"
+                                    },
+                                    style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                                    color = when {
+                                        mod.isMarkedForRemoval -> AwardBiosColors.VgaBrightRed
+                                        mod.isDisabled -> AwardBiosColors.VgaYellow
+                                        else -> AwardBiosColors.VgaGreen
+                                    }
+                                )
+                            }
+                            if (confirmDeleteModId == mod.id) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                    BiosActionBar(
+                                        label = "[ YES: RM -RF ]",
+                                        highlight = true,
+                                        onClick = {
+                                            confirmDeleteModId = null
+                                            onDeleteModuleNow(mod.id)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "bios_confirm_del_${mod.id}"
+                                    )
+                                    BiosActionBar(
+                                        label = "[ CANCEL ]",
+                                        highlight = false,
+                                        onClick = { confirmDeleteModId = null },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                    BiosActionBar(
+                                        label = if (mod.isDisabled) "[ ENABLE ]" else "[ DISABLE ]",
+                                        highlight = false,
+                                        onClick = { onToggleModuleDisabled(mod.id, !mod.isDisabled) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    BiosActionBar(
+                                        label = if (mod.isMarkedForRemoval) "[ UNDO RM ]" else "[ RM BOOT ]",
+                                        highlight = false,
+                                        onClick = { onToggleModuleRemoval(mod.id, !mod.isMarkedForRemoval) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    BiosActionBar(
+                                        label = "[ DEL NOW ]",
+                                        highlight = false,
+                                        onClick = { confirmDeleteModId = mod.id },
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "bios_del_now_${mod.id}"
+                                    )
+                                }
+                            }
                         }
                     }
                 }

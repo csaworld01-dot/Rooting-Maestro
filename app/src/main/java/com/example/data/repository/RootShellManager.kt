@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import com.example.data.model.InstalledModule
+import com.example.data.model.ModuleBulkAction
+import com.example.data.model.ModuleFilterMode
 import com.example.data.model.ModuleZipInspection
 import com.example.data.model.PowerAction
 import com.example.data.model.RootAccessState
@@ -53,6 +55,39 @@ class RootShellManager(private val context: Context) {
         private const val COMMAND_TIMEOUT_SEC = 15L
         private const val INSTALL_TIMEOUT_SEC = 120L
         private const val MAX_OUTPUT_CHARS = 32_000
+
+        const val DEFAULT_MODULE_DIR = "/data/adb/modules"
+        val ALLOWED_MODULE_DIRS = listOf(
+            DEFAULT_MODULE_DIR,
+            MaestroSuEngine.MAESTRO_MODULES_DIR
+        )
+
+        fun resolveSafeModuleRootDir(candidate: String?): String {
+            val cleaned = candidate?.trim()?.trimEnd('/')
+            return if (cleaned != null && cleaned in ALLOWED_MODULE_DIRS) cleaned else DEFAULT_MODULE_DIR
+        }
+
+        fun filterModules(
+            modules: List<InstalledModule>,
+            query: String,
+            mode: ModuleFilterMode
+        ): List<InstalledModule> {
+            val q = query.trim()
+            return modules.filter { m ->
+                val matchesMode = when (mode) {
+                    ModuleFilterMode.ALL -> true
+                    ModuleFilterMode.ACTIVE -> !m.isDisabled && !m.isMarkedForRemoval
+                    ModuleFilterMode.DISABLED -> m.isDisabled && !m.isMarkedForRemoval
+                    ModuleFilterMode.QUEUED -> m.isMarkedForRemoval
+                }
+                val matchesQuery = q.isEmpty() ||
+                    m.name.contains(q, ignoreCase = true) ||
+                    m.id.contains(q, ignoreCase = true) ||
+                    m.author.contains(q, ignoreCase = true) ||
+                    m.description.contains(q, ignoreCase = true)
+                matchesMode && matchesQuery
+            }
+        }
     }
 
     private data class RawExecResult(
@@ -350,12 +385,13 @@ class RootShellManager(private val context: Context) {
      */
     suspend fun loadInstalledModules(
         suPath: String?,
-        moduleRootDir: String = "/data/adb/modules"
+        moduleRootDir: String = DEFAULT_MODULE_DIR
     ): Result<List<InstalledModule>> = withContext(Dispatchers.IO) {
         val su = suPath ?: "su"
+        val safeDir = resolveSafeModuleRootDir(moduleRootDir)
         val script = """
-            if [ ! -d "$moduleRootDir" ]; then exit 0; fi
-            for d in "$moduleRootDir"/*; do
+            if [ ! -d "$safeDir" ]; then exit 0; fi
+            for d in "$safeDir"/*; do
               [ -d "${'$'}d" ] || continue
               id="${'$'}(basename "${'$'}d" 2>/dev/null)" || continue
               [ -n "${'$'}id" ] || continue
@@ -373,7 +409,7 @@ class RootShellManager(private val context: Context) {
 
         if (res.exitCode != 0 && res.stdout.isBlank()) {
             return@withContext Result.failure(
-                IllegalStateException(res.stderr.ifBlank { "Unable to list $moduleRootDir (exit ${res.exitCode})" })
+                IllegalStateException(res.stderr.ifBlank { "Unable to list $safeDir (exit ${res.exitCode})" })
             )
         }
         Result.success(parseModulesDump(res.stdout))
@@ -426,15 +462,16 @@ class RootShellManager(private val context: Context) {
         suPath: String?,
         moduleId: String,
         disable: Boolean,
-        moduleRootDir: String = "/data/adb/modules"
+        moduleRootDir: String = DEFAULT_MODULE_DIR
     ): Result<String> =
         withContext(Dispatchers.IO) {
+            val safeDir = resolveSafeModuleRootDir(moduleRootDir)
             val safeId = sanitizeModuleId(moduleId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid module id"))
             val cmd = if (disable) {
-                "touch $moduleRootDir/$safeId/disable"
+                "touch '$safeDir/$safeId/disable'"
             } else {
-                "rm -f $moduleRootDir/$safeId/disable"
+                "rm -f '$safeDir/$safeId/disable'"
             }
             val res = execProcess(listOf(suPath ?: "su", "-c", cmd), COMMAND_TIMEOUT_SEC)
             if (res.exitCode == 0) {
@@ -448,15 +485,16 @@ class RootShellManager(private val context: Context) {
         suPath: String?,
         moduleId: String,
         markRemove: Boolean,
-        moduleRootDir: String = "/data/adb/modules"
+        moduleRootDir: String = DEFAULT_MODULE_DIR
     ): Result<String> =
         withContext(Dispatchers.IO) {
+            val safeDir = resolveSafeModuleRootDir(moduleRootDir)
             val safeId = sanitizeModuleId(moduleId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid module id"))
             val cmd = if (markRemove) {
-                "touch $moduleRootDir/$safeId/remove"
+                "touch '$safeDir/$safeId/remove'"
             } else {
-                "rm -f $moduleRootDir/$safeId/remove"
+                "rm -f '$safeDir/$safeId/remove'"
             }
             val res = execProcess(listOf(suPath ?: "su", "-c", cmd), COMMAND_TIMEOUT_SEC)
             if (res.exitCode == 0) {
@@ -468,6 +506,75 @@ class RootShellManager(private val context: Context) {
                 Result.failure(IllegalStateException(res.stderr.ifBlank { "Exit ${res.exitCode}" }))
             }
         }
+
+    /**
+     * Immediately removes a broken module directory from an allowlisted module root
+     * (`/data/adb/modules` or `/data/adb/maestro/modules`) using strict ID sanitization.
+     */
+    suspend fun deleteModuleImmediately(
+        suPath: String?,
+        moduleId: String,
+        moduleRootDir: String = DEFAULT_MODULE_DIR
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val safeDir = resolveSafeModuleRootDir(moduleRootDir)
+        val safeId = sanitizeModuleId(moduleId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid module id"))
+        val cmd = "if [ -d '$safeDir/$safeId' ]; then rm -rf '$safeDir/$safeId'; else echo 'Module folder not found'; exit 1; fi"
+        val res = execProcess(listOf(suPath ?: "su", "-c", cmd), COMMAND_TIMEOUT_SEC)
+        if (res.exitCode == 0) {
+            Result.success("Deleted '$safeId' immediately from $safeDir. Reboot recommended.")
+        } else {
+            Result.failure(IllegalStateException(res.stderr.ifBlank { res.stdout.ifBlank { "Exit ${res.exitCode}" } }))
+        }
+    }
+
+    /**
+     * One-tap module rescue operations across an allowlisted module directory.
+     */
+    suspend fun bulkUpdateModules(
+        suPath: String?,
+        moduleRootDir: String = DEFAULT_MODULE_DIR,
+        action: ModuleBulkAction
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val safeDir = resolveSafeModuleRootDir(moduleRootDir)
+        val body = when (action) {
+            ModuleBulkAction.DISABLE_ALL -> """
+                count=0
+                for d in "$safeDir"/*; do
+                  [ -d "${'$'}d" ] || continue
+                  touch "${'$'}d/disable" && count=${'$'}((count + 1))
+                done
+                echo "Disabled ${'$'}count module(s) in $safeDir."
+            """.trimIndent()
+            ModuleBulkAction.ENABLE_ALL -> """
+                count=0
+                for d in "$safeDir"/*; do
+                  [ -d "${'$'}d" ] || continue
+                  if [ -f "${'$'}d/disable" ]; then rm -f "${'$'}d/disable" && count=${'$'}((count + 1)); fi
+                done
+                echo "Re-enabled ${'$'}count module(s) in $safeDir."
+            """.trimIndent()
+            ModuleBulkAction.CLEAR_REMOVALS -> """
+                count=0
+                for d in "$safeDir"/*; do
+                  [ -d "${'$'}d" ] || continue
+                  if [ -f "${'$'}d/remove" ]; then rm -f "${'$'}d/remove" && count=${'$'}((count + 1)); fi
+                done
+                echo "Cancelled removal for ${'$'}count module(s) in $safeDir."
+            """.trimIndent()
+        }
+        val script = "if [ ! -d \"$safeDir\" ]; then echo \"Directory $safeDir not found.\"; exit 0; fi\n$body"
+        val res = runCatching { execProcess(listOf(suPath ?: "su", "-c", script), COMMAND_TIMEOUT_SEC) }
+            .getOrElse { return@withContext Result.failure(it) }
+        val msg = res.stdout.trim().ifBlank {
+            res.stderr.trim().ifBlank { "Exit ${res.exitCode}" }
+        }
+        if (res.exitCode == 0) {
+            Result.success("$msg Reboot to apply.")
+        } else {
+            Result.failure(IllegalStateException(msg))
+        }
+    }
 
     suspend fun executeCommand(
         command: String,
@@ -640,10 +747,16 @@ class RootShellManager(private val context: Context) {
 
             val sha256Hex = digest.digest().joinToString("") { "%02x".format(it) }
 
-            // Inspect ZIP entries & module.prop
+            // Inspect ZIP entries & module.prop + run offline ModulePropLinter
             var entryCount = 0
             var hasModuleProp = false
             var hasCustomize = false
+            var hasPostFsData = false
+            var hasService = false
+            var hasUninstall = false
+            var hasSystemOverlay = false
+            var hasZygisk = false
+            var rawPropText = ""
             val props = Properties()
             resolver.openInputStream(uri)?.use { stream ->
                 ZipInputStream(stream).use { zis ->
@@ -651,15 +764,33 @@ class RootShellManager(private val context: Context) {
                         val entry = zis.nextEntry ?: break
                         entryCount++
                         val normalized = entry.name.replace('\\', '/').trimStart('/')
-                        if (normalized == "module.prop" && !entry.isDirectory) {
-                            hasModuleProp = true
-                            val content = zis.bufferedReader(Charsets.UTF_8).readText()
-                            props.load(content.reader())
-                        } else if (normalized == "customize.sh") {
-                            hasCustomize = true
+                        when {
+                            normalized == "module.prop" && !entry.isDirectory -> {
+                                hasModuleProp = true
+                                val content = zis.bufferedReader(Charsets.UTF_8).readText()
+                                rawPropText = content
+                                runCatching { props.load(content.reader()) }
+                            }
+                            normalized == "customize.sh" -> hasCustomize = true
+                            normalized == "post-fs-data.sh" -> hasPostFsData = true
+                            normalized == "service.sh" -> hasService = true
+                            normalized == "uninstall.sh" -> hasUninstall = true
+                            normalized.startsWith("system/") -> hasSystemOverlay = true
+                            normalized.startsWith("zygisk/") -> hasZygisk = true
                         }
                         zis.closeEntry()
                     }
+                }
+            }
+
+            val lintResult = if (hasModuleProp && rawPropText.isNotBlank()) {
+                ModulePropLinter.lint(rawPropText)
+            } else null
+            val lintSummary = lintResult?.let { lr ->
+                when {
+                    lr.errorCount > 0 -> "${lr.errorCount} error(s), ${lr.warnCount} warn(s)"
+                    lr.warnCount > 0 -> "Valid (${lr.warnCount} warning(s))"
+                    else -> "Manifest clean"
                 }
             }
 
@@ -675,7 +806,15 @@ class RootShellManager(private val context: Context) {
                 hasModuleProp = hasModuleProp,
                 hasCustomizeScript = hasCustomize,
                 entryCount = entryCount,
-                uriString = uri.toString()
+                uriString = uri.toString(),
+                hasPostFsData = hasPostFsData,
+                hasServiceScript = hasService,
+                hasUninstallScript = hasUninstall,
+                hasSystemOverlay = hasSystemOverlay,
+                hasZygisk = hasZygisk,
+                propLintErrors = lintResult?.errorCount ?: 0,
+                propLintWarnings = lintResult?.warnCount ?: 0,
+                propLintSummary = lintSummary
             )
         }
     }

@@ -534,8 +534,29 @@ data class ModuleZipInspection(
     val hasModuleProp: Boolean,
     val hasCustomizeScript: Boolean,
     val entryCount: Int,
-    val uriString: String
+    val uriString: String,
+    val hasPostFsData: Boolean = false,
+    val hasServiceScript: Boolean = false,
+    val hasUninstallScript: Boolean = false,
+    val hasSystemOverlay: Boolean = false,
+    val hasZygisk: Boolean = false,
+    val propLintErrors: Int = 0,
+    val propLintWarnings: Int = 0,
+    val propLintSummary: String? = null
 )
+
+enum class ModuleFilterMode(val label: String) {
+    ALL("All"),
+    ACTIVE("Active"),
+    DISABLED("Disabled"),
+    QUEUED("Queued")
+}
+
+enum class ModuleBulkAction {
+    DISABLE_ALL,
+    ENABLE_ALL,
+    CLEAR_REMOVALS
+}
 
 sealed interface ModuleZipState {
     data object Idle : ModuleZipState

@@ -73,6 +73,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.InstalledModule
+import com.example.data.model.ModuleBulkAction
+import com.example.data.model.ModuleFilterMode
 import com.example.data.model.ModuleZipInspection
 import com.example.data.model.ModuleZipState
 import com.example.data.model.PowerAction
@@ -89,6 +91,11 @@ fun MaterialRootManagerScreen(
     onRefreshModules: () -> Unit,
     onToggleModuleDisabled: (String, Boolean) -> Unit,
     onToggleModuleRemoval: (String, Boolean) -> Unit,
+    onDeleteModuleNow: (String) -> Unit = {},
+    onSelectModuleRootDir: (String?) -> Unit = {},
+    onSetModuleFilterMode: (ModuleFilterMode) -> Unit = {},
+    onSetModuleSearchQuery: (String) -> Unit = {},
+    onRunBulkModuleAction: (ModuleBulkAction) -> Unit = {},
     onRunShellCommand: (String) -> Unit,
     onToggleShellAsRoot: (Boolean) -> Unit,
     onToggleLegacySu: () -> Unit,
@@ -108,6 +115,7 @@ fun MaterialRootManagerScreen(
 ) {
     var sectionIndex by rememberSaveable { mutableIntStateOf(0) }
     var pendingPowerAction by remember { mutableStateOf<PowerAction?>(null) }
+    var pendingDeleteModule by remember { mutableStateOf<InstalledModule?>(null) }
     var showUnrootConfirm by remember { mutableStateOf(false) }
     var shellInput by rememberSaveable { mutableStateOf("") }
 
@@ -176,6 +184,46 @@ fun MaterialRootManagerScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingPowerAction = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    pendingDeleteModule?.let { mod ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteModule = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Delete '${mod.name}' Now?") },
+            text = {
+                Text(
+                    "This immediately deletes ${state.effectiveModuleRootDir}/${mod.id} as root (rm -rf). " +
+                        "Use this only to rescue broken modules. Reboot afterward to finish cleanup."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteModule = null
+                        onDeleteModuleNow(mod.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_module_now")
+                ) {
+                    Text("Delete Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteModule = null }) {
                     Text("Cancel")
                 }
             }
@@ -273,13 +321,37 @@ fun MaterialRootManagerScreen(
                     }
 
                     item {
+                        ModuleManagerControlsCard(
+                            selectedDir = state.selectedModuleRootDir,
+                            effectiveDir = state.effectiveModuleRootDir,
+                            isRooted = isRooted,
+                            totalCount = state.installedModules.size,
+                            queuedRemoveCount = state.installedModules.count { it.isMarkedForRemoval },
+                            disabledCount = state.installedModules.count { it.isDisabled },
+                            searchQuery = state.moduleSearchQuery,
+                            filterMode = state.moduleFilterMode,
+                            bulkBusy = state.moduleBulkBusy,
+                            onSelectDir = onSelectModuleRootDir,
+                            onQueryChange = onSetModuleSearchQuery,
+                            onSelectFilter = onSetModuleFilterMode,
+                            onBulkAction = onRunBulkModuleAction
+                        )
+                    }
+
+                    val displayedModules = state.filteredModules
+
+                    item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Installed Modules (${state.installedModules.size})",
+                                text = if (displayedModules.size == state.installedModules.size) {
+                                    "Installed Modules (${state.installedModules.size})"
+                                } else {
+                                    "Showing ${displayedModules.size} of ${state.installedModules.size}"
+                                },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -300,7 +372,7 @@ fun MaterialRootManagerScreen(
                         item {
                             InfoCalloutCard(
                                 title = "Requires Rooted Device (uid=0)",
-                                body = "Live /data/adb/modules management unlocks automatically once su access is granted by Magisk, KernelSU, or APatch. You can still browse and download modules from the Store tab and inspect any local .zip above.",
+                                body = "Live /data/adb/modules & /data/adb/maestro/modules management unlocks automatically once su access is granted by Magisk, KernelSU, APatch, or maestro-su. You can still browse and download modules from the Store tab and inspect any local .zip above.",
                                 actionLabel = "Open Web Store",
                                 onAction = onOpenModuleStore
                             )
@@ -319,7 +391,7 @@ fun MaterialRootManagerScreen(
                     } else if (state.modulesError != null) {
                         item {
                             InfoCalloutCard(
-                                title = "Unable to read /data/adb/modules",
+                                title = "Unable to read ${state.effectiveModuleRootDir}",
                                 body = state.modulesError,
                                 actionLabel = "Retry",
                                 onAction = onRefreshModules
@@ -328,18 +400,31 @@ fun MaterialRootManagerScreen(
                     } else if (state.installedModules.isEmpty()) {
                         item {
                             InfoCalloutCard(
-                                title = "No modules installed yet",
-                                body = "Download a compatible module .zip from the Store tab, then tap Pick Local .zip above to inspect and install it via ${state.rootAccess.installerBinary ?: "your root daemon"}.",
+                                title = "No modules installed in this folder",
+                                body = "Download a compatible module .zip from the Store tab, then tap Pick Local .zip above to inspect, lint, and install it via ${state.rootAccess.installerBinary ?: "your root daemon"}.",
                                 actionLabel = "Browse Store",
                                 onAction = onOpenModuleStore
                             )
                         }
+                    } else if (displayedModules.isEmpty()) {
+                        item {
+                            InfoCalloutCard(
+                                title = "No matching modules",
+                                body = "No modules match your current search or filter chip.",
+                                actionLabel = "Clear Filters",
+                                onAction = {
+                                    onSetModuleSearchQuery("")
+                                    onSetModuleFilterMode(ModuleFilterMode.ALL)
+                                }
+                            )
+                        }
                     } else {
-                        items(state.installedModules, key = { it.id }) { module ->
+                        items(displayedModules, key = { it.id }) { module ->
                             InstalledModuleCard(
                                 module = module,
                                 onToggleDisabled = { disable -> onToggleModuleDisabled(module.id, disable) },
-                                onToggleRemoval = { remove -> onToggleModuleRemoval(module.id, remove) }
+                                onToggleRemoval = { remove -> onToggleModuleRemoval(module.id, remove) },
+                                onRequestDeleteNow = { pendingDeleteModule = module }
                             )
                         }
                     }
@@ -972,11 +1057,23 @@ private fun LocalModuleZipCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "Installer exit code: ${zipState.exitCode}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (zipState.exitCode == 0) Color(0xFF10B981) else MaterialTheme.colorScheme.error
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Installer exit code: ${zipState.exitCode}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (zipState.exitCode == 0) Color(0xFF10B981) else MaterialTheme.colorScheme.error
+                                )
+                                IconButton(
+                                    onClick = { onCopy(zipState.output, "Module install log") },
+                                    modifier = Modifier.testTag("copy_module_install_log_button")
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy install log", modifier = Modifier.size(16.dp))
+                                }
+                            }
                             Text(
                                 text = zipState.output,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
@@ -1024,20 +1121,7 @@ private fun ZipInfoBody(
         info.moduleDescription?.let {
             Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = if (info.hasModuleProp) "module.prop OK" else "No module.prop found",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = if (info.hasModuleProp) Color(0xFF10B981) else Color(0xFFF59E0B)
-            )
-            if (info.hasCustomizeScript) {
-                Text(
-                    text = "· customize.sh present",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
+        ZipInspectionBadgesRow(info = info)
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1094,7 +1178,8 @@ private fun ZipInfoBody(
 private fun InstalledModuleCard(
     module: InstalledModule,
     onToggleDisabled: (Boolean) -> Unit,
-    onToggleRemoval: (Boolean) -> Unit
+    onToggleRemoval: (Boolean) -> Unit,
+    onRequestDeleteNow: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -1159,17 +1244,26 @@ private fun InstalledModuleCard(
                         else -> Color(0xFF10B981)
                     }
                 )
-                TextButton(
-                    onClick = { onToggleRemoval(!module.isMarkedForRemoval) },
-                    modifier = Modifier.testTag("remove_module_${module.id}")
-                ) {
-                    Icon(
-                        imageVector = if (module.isMarkedForRemoval) Icons.Filled.RestoreFromTrash else Icons.Filled.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (module.isMarkedForRemoval) "Undo Remove" else "Remove")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = { onToggleRemoval(!module.isMarkedForRemoval) },
+                        modifier = Modifier.testTag("remove_module_${module.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (module.isMarkedForRemoval) Icons.Filled.RestoreFromTrash else Icons.Filled.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (module.isMarkedForRemoval) "Undo" else "On Reboot")
+                    }
+                    TextButton(
+                        onClick = onRequestDeleteNow,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("delete_now_module_${module.id}")
+                    ) {
+                        Text("Delete Now")
+                    }
                 }
             }
         }

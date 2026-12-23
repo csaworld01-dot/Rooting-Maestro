@@ -21,6 +21,8 @@ import com.example.data.model.MaestroSuBundleInfo
 import com.example.data.model.MaestroSuPolicyEntry
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.MaterialTab
+import com.example.data.model.ModuleBulkAction
+import com.example.data.model.ModuleFilterMode
 import com.example.data.model.ModuleStoreCategory
 import com.example.data.model.ModuleStoreLoadState
 import com.example.data.model.ModuleZipState
@@ -107,6 +109,10 @@ data class MaestroUiState(
     val installedModules: List<InstalledModule> = emptyList(),
     val modulesLoading: Boolean = false,
     val modulesError: String? = null,
+    val selectedModuleRootDir: String? = null,
+    val moduleFilterMode: ModuleFilterMode = ModuleFilterMode.ALL,
+    val moduleSearchQuery: String = "",
+    val moduleBulkBusy: Boolean = false,
     val shellHistory: List<ShellHistoryEntry> = emptyList(),
     val shellRunning: Boolean = false,
     val shellRunAsRoot: Boolean = true,
@@ -139,6 +145,18 @@ data class MaestroUiState(
 
     val nextIncompleteStep: GuideStep?
         get() = steps.firstOrNull { it.id !in completedStepIds }
+
+    val effectiveModuleRootDir: String
+        get() = com.example.data.repository.RootShellManager.resolveSafeModuleRootDir(
+            selectedModuleRootDir ?: rootAccess.moduleRootDir
+        )
+
+    val filteredModules: List<InstalledModule>
+        get() = com.example.data.repository.RootShellManager.filterModules(
+            installedModules,
+            moduleSearchQuery,
+            moduleFilterMode
+        )
 }
 
 sealed interface MaestroUiEvent {
@@ -617,12 +635,29 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun selectModuleRootDir(dir: String?) {
+        _uiState.update { it.copy(selectedModuleRootDir = dir) }
+        if (_uiState.value.rootAccess.status == RootStatusLevel.GRANTED) {
+            refreshInstalledModules()
+        }
+    }
+
+    fun setModuleFilterMode(mode: ModuleFilterMode) {
+        _uiState.update { it.copy(moduleFilterMode = mode) }
+    }
+
+    fun setInstalledModuleSearchQuery(query: String) {
+        _uiState.update { it.copy(moduleSearchQuery = query) }
+    }
+
     fun refreshInstalledModules() {
-        val access = _uiState.value.rootAccess
+        val current = _uiState.value
+        val access = current.rootAccess
         if (access.status != RootStatusLevel.GRANTED) return
+        val targetDir = current.effectiveModuleRootDir
         _uiState.update { it.copy(modulesLoading = true, modulesError = null) }
         viewModelScope.launch {
-            val result = rootShellManager.loadInstalledModules(access.suPathFound, access.moduleRootDir)
+            val result = rootShellManager.loadInstalledModules(access.suPathFound, targetDir)
             result.fold(
                 onSuccess = { list ->
                     _uiState.update { it.copy(installedModules = list, modulesLoading = false) }
@@ -631,7 +666,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     _uiState.update {
                         it.copy(
                             modulesLoading = false,
-                            modulesError = err.message ?: "Failed to read ${access.moduleRootDir}"
+                            modulesError = err.message ?: "Failed to read $targetDir"
                         )
                     }
                 }
@@ -640,9 +675,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleInstalledModuleDisabled(moduleId: String, disable: Boolean) {
-        val access = _uiState.value.rootAccess
+        val current = _uiState.value
+        val access = current.rootAccess
+        val targetDir = current.effectiveModuleRootDir
         viewModelScope.launch {
-            val result = rootShellManager.toggleModuleDisabled(access.suPathFound, moduleId, disable, access.moduleRootDir)
+            val result = rootShellManager.toggleModuleDisabled(access.suPathFound, moduleId, disable, targetDir)
             result.fold(
                 onSuccess = { msg ->
                     _events.emit(MaestroUiEvent.ShowMessage(msg))
@@ -656,9 +693,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleInstalledModuleRemoval(moduleId: String, markRemove: Boolean) {
-        val access = _uiState.value.rootAccess
+        val current = _uiState.value
+        val access = current.rootAccess
+        val targetDir = current.effectiveModuleRootDir
         viewModelScope.launch {
-            val result = rootShellManager.toggleModuleRemoval(access.suPathFound, moduleId, markRemove, access.moduleRootDir)
+            val result = rootShellManager.toggleModuleRemoval(access.suPathFound, moduleId, markRemove, targetDir)
             result.fold(
                 onSuccess = { msg ->
                     _events.emit(MaestroUiEvent.ShowMessage(msg))
@@ -666,6 +705,46 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 },
                 onFailure = { err ->
                     _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Failed to update module"))
+                }
+            )
+        }
+    }
+
+    fun deleteInstalledModuleNow(moduleId: String) {
+        val current = _uiState.value
+        val access = current.rootAccess
+        if (access.status != RootStatusLevel.GRANTED) return
+        val targetDir = current.effectiveModuleRootDir
+        viewModelScope.launch {
+            val result = rootShellManager.deleteModuleImmediately(access.suPathFound, moduleId, targetDir)
+            result.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    refreshInstalledModules()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Failed to delete module"))
+                }
+            )
+        }
+    }
+
+    fun runBulkModuleAction(action: ModuleBulkAction) {
+        val current = _uiState.value
+        val access = current.rootAccess
+        if (access.status != RootStatusLevel.GRANTED || current.moduleBulkBusy) return
+        val targetDir = current.effectiveModuleRootDir
+        _uiState.update { it.copy(moduleBulkBusy = true) }
+        viewModelScope.launch {
+            val result = rootShellManager.bulkUpdateModules(access.suPathFound, targetDir, action)
+            _uiState.update { it.copy(moduleBulkBusy = false) }
+            result.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    refreshInstalledModules()
+                },
+                onFailure = { err ->
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Bulk module action failed"))
                 }
             )
         }

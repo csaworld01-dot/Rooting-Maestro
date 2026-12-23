@@ -106,6 +106,10 @@ fun AwardBiosRootShell(
                         onCheckRoot = viewModel::checkRootAccess,
                         onRefreshModules = viewModel::refreshInstalledModules,
                         onToggleModuleDisabled = viewModel::toggleInstalledModuleDisabled,
+                        onToggleModuleRemoval = viewModel::toggleInstalledModuleRemoval,
+                        onDeleteModuleNow = viewModel::deleteInstalledModuleNow,
+                        onSelectModuleRootDir = viewModel::selectModuleRootDir,
+                        onRunBulkModuleAction = viewModel::runBulkModuleAction,
                         onRunShellCommand = viewModel::runShellCommand,
                         onToggleLegacySu = viewModel::toggleLegacySu,
                         onPowerAction = viewModel::executePowerAction,
@@ -114,6 +118,7 @@ fun AwardBiosRootShell(
                         onCopyMaestroAsset = viewModel::copyMaestroAsset,
                         onPickModuleZip = onPickModuleZip,
                         onInstallInspectedZip = viewModel::installInspectedModuleZip,
+                        onClearZipState = viewModel::clearModuleZipState,
                         onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) },
                         onCopyCommand = viewModel::copyCommand
                     )
