@@ -353,7 +353,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     scanPartitionVault()
                 }
             }
-            LifeSaverSection.MENU, LifeSaverSection.RESCUE_KIT -> Unit
+            LifeSaverSection.MENU,
+            LifeSaverSection.RESCUE_KIT,
+            LifeSaverSection.PRE_FLASH_HEALTH,
+            LifeSaverSection.EMERGENCY_KIT -> Unit
         }
     }
 

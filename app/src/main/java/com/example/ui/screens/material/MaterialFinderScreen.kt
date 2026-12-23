@@ -3,6 +3,7 @@ package com.example.ui.screens.material
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,9 +32,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
@@ -185,6 +189,34 @@ fun MaterialFinderScreen(
                     )
                 }
 
+                // Feature 5: Pre-Flash Boot & Partition Health Check (Read-Only)
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 5 • SAFETY GATE (READ-ONLY)",
+                        title = "Pre-Flash Health Check",
+                        subtitle = "Audits active A/B slot, Virtual A/B, dynamic super, Verified Boot lock state, dm-verity, KMI, battery & free /data storage before you flash anything.",
+                        pillText = "getprop • battery • StatFs • zero su",
+                        icon = Icons.Filled.FactCheck,
+                        accent = Color(0xFF38BDF8),
+                        onClick = { onSelectSection(LifeSaverSection.PRE_FLASH_HEALTH) },
+                        modifier = Modifier.testTag("lifesaver_card_health")
+                    )
+                }
+
+                // Feature 6: Emergency Safe-Mode & Module Rescue Kit
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 6 • EMERGENCY KIT (LOCAL)",
+                        title = "Safe-Mode & Rescue Script Kit",
+                        subtitle = "Generates tailored ADB/Fastboot recovery commands, a copyable emergency .sh module-disable script, and OEM-matched hardware key combos for your device.",
+                        pillText = "magisk --remove-modules • OEM key combos",
+                        icon = Icons.Filled.MedicalServices,
+                        accent = Color(0xFFF97316),
+                        onClick = { onSelectSection(LifeSaverSection.EMERGENCY_KIT) },
+                        modifier = Modifier.testTag("lifesaver_card_safemode")
+                    )
+                }
+
                 // Compact live device specs summary right beneath the 2-option menu
                 if (report != null) {
                     item {
@@ -240,10 +272,12 @@ fun MaterialFinderScreen(
                     }
                 }
             } else {
-                // Sub-view Navigation Bar (Back to 2-item Menu + quick toggle)
+                // Sub-view Navigation Bar (Scrollable Menu + 6 Life Saver tools)
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -276,7 +310,9 @@ fun MaterialFinderScreen(
                             LifeSaverSection.LINEAGE_FINDER,
                             LifeSaverSection.TWRP_FINDER,
                             LifeSaverSection.RESCUE_KIT,
-                            LifeSaverSection.PARTITION_VAULT
+                            LifeSaverSection.PARTITION_VAULT,
+                            LifeSaverSection.PRE_FLASH_HEALTH,
+                            LifeSaverSection.EMERGENCY_KIT
                         ).forEach { sec ->
                             val selected = state.lifeSaverSection == sec
                             Surface(
@@ -289,12 +325,10 @@ fun MaterialFinderScreen(
                                     color = if (selected) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outlineVariant
                                 ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("lifesaver_switch_${sec.name.lowercase()}")
+                                modifier = Modifier.testTag("lifesaver_switch_${sec.name.lowercase()}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(vertical = 14.dp, horizontal = 4.dp),
+                                    modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -453,7 +487,7 @@ fun MaterialFinderScreen(
                             onOpenUrl = onOpenUrl
                         )
                     }
-                } else {
+                } else if (state.lifeSaverSection == LifeSaverSection.PARTITION_VAULT) {
                     // Feature 4: Stock Partition Dumper & Vault (Root Backup + SHA-256)
                     item {
                         MaterialPartitionVaultSection(
@@ -464,6 +498,22 @@ fun MaterialFinderScreen(
                             onDumpRecommended = onDumpRecommended,
                             onVerifyBackup = onVerifyBackup,
                             onDeleteBackup = onDeleteBackup,
+                            onCopyCommand = onCopyCommand
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.PRE_FLASH_HEALTH) {
+                    // Feature 5: Pre-Flash Health Check (Read-Only)
+                    item {
+                        MaterialPreFlashHealthSection(
+                            onCopyCommand = onCopyCommand
+                        )
+                    }
+                } else {
+                    // Feature 6: Emergency Safe-Mode & Rescue Script Kit
+                    item {
+                        MaterialEmergencyKitSection(
+                            report = report,
+                            activeSlotSuffix = state.partitionVaultState.activeSlot,
                             onCopyCommand = onCopyCommand
                         )
                     }

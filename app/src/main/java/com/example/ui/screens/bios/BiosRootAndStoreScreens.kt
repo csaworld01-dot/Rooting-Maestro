@@ -56,6 +56,7 @@ fun BiosRootManagerScreen(
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
     onOpenStore: () -> Unit,
+    onCopyCommand: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val access = state.rootAccess
@@ -421,6 +422,8 @@ fun BiosRootManagerScreen(
                         )
                     }
                 }
+
+                com.example.ui.components.BiosFlashComposerSection(onCopyCommand = onCopyCommand)
 
                 if (isRooted) {
                     BiosDoubleDivider()

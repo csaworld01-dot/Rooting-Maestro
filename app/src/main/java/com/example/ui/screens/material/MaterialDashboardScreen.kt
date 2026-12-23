@@ -585,6 +585,11 @@ fun MaterialDashboardScreen(
                 EntropyRadarLabCard(onCopyText = onCopyText)
             }
 
+            // v1.3.8a: Live SoC Clock & Thermal Pulse
+            item {
+                MaterialCpuThermalCard()
+            }
+
             // About Rooting Maestro (Material 3 Home only)
             item {
                 Card(

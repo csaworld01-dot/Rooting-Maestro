@@ -196,7 +196,7 @@ fun MaterialLabScreen(
                                 modifier = Modifier.testTag("lab_secret_badge")
                             ) {
                                 Text(
-                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.3.8-LAB",
+                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.3.8a-LAB",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.Bold
@@ -209,9 +209,9 @@ fun MaterialLabScreen(
                         }
                         Text(
                             text = when {
-                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 8 experimental test features are unlocked below."
-                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.3.8-LAB to unlock."
-                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.3.8-LAB badge 7 times to unlock."
+                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 11 experimental test features are unlocked below."
+                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.3.8a-LAB to unlock."
+                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.3.8a-LAB badge 7 times to unlock."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -551,6 +551,21 @@ fun MaterialLabScreen(
             item {
                 MountStealthXRayLabCard(onCopyText = onCopyText)
             }
+
+            // Lab 9 (v1.3.8a): Read-only System Toolchain, ABI & PATH Radar
+            item {
+                LabToolchainRadarCard(onCopyText = onCopyText)
+            }
+
+            // Lab 10 (v1.3.8a): Offline module.prop Manifest Linter & Auto-Fixer
+            item {
+                LabModulePropLinterCard(onCopyText = onCopyText)
+            }
+
+            // Lab 11 (v1.3.8a): Read-only SU Engine & Kernel Compatibility Matrix
+            item {
+                LabSuCompatMatrixCard(onCopyText = onCopyText)
+            }
             }
 
             item { Spacer(Modifier.height(14.dp)) }
@@ -568,7 +583,10 @@ private fun LockedLabVaultCard() {
         "Sandbox & Build Diagnostic Dump",
         "Live Read-Only getprop Radar",
         "JVM Heap & GC Telemetry Pulse",
-        "Mount & Process Stealth X-Ray (Read-Only)"
+        "Mount & Process Stealth X-Ray (Read-Only)",
+        "Toolchain, ABI & PATH Radar (Read-Only)",
+        "module.prop Manifest Linter & Auto-Fixer",
+        "SU Engine Compatibility Matrix (Read-Only)"
     )
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -599,7 +617,7 @@ private fun LockedLabVaultCard() {
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "MAESTRO_DEV=0  •  8 test features disabled",
+                        text = "MAESTRO_DEV=0  •  11 test features disabled",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = MaterialTheme.colorScheme.tertiary
                     )

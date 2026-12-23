@@ -363,6 +363,12 @@ fun MaterialRootManagerScreen(
                         )
                     }
 
+                    item {
+                        com.example.ui.components.MaterialFlashComposerCard(
+                            onCopyCommand = onCopyText
+                        )
+                    }
+
                     if (state.shellHistory.isEmpty()) {
                         item {
                             Surface(

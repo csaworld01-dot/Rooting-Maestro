@@ -121,6 +121,8 @@ fun MaterialMaestroApp(
                                     LifeSaverSection.TWRP_FINDER -> "TWRP Finder"
                                     LifeSaverSection.RESCUE_KIT -> "Rescue Kit"
                                     LifeSaverSection.PARTITION_VAULT -> "Partition Vault"
+                                    LifeSaverSection.PRE_FLASH_HEALTH -> "Pre-Flash Health"
+                                    LifeSaverSection.EMERGENCY_KIT -> "Safe-Mode Kit"
                                 }
                                 MaterialTab.GUIDE -> "Systemless Guide"
                                 MaterialTab.LAB -> "Unnecessary Features"

@@ -235,7 +235,9 @@ enum class LifeSaverSection(val label: String) {
     LINEAGE_FINDER("LineageOS"),
     TWRP_FINDER("TWRP"),
     RESCUE_KIT("Rescue"),
-    PARTITION_VAULT("Vault")
+    PARTITION_VAULT("Vault"),
+    PRE_FLASH_HEALTH("Health"),
+    EMERGENCY_KIT("SafeMode")
 }
 
 data class PartitionBlockEntry(
@@ -401,6 +403,8 @@ enum class BiosScreen {
     TWRP_FINDER,
     RESCUE_KIT,
     PARTITION_VAULT,
+    PRE_FLASH_HEALTH,
+    EMERGENCY_KIT,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,

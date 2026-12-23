@@ -39,6 +39,8 @@ fun BiosLifeSaverMenuScreen(
     onOpenTwrpFinder: () -> Unit,
     onOpenRescueKit: () -> Unit,
     onOpenPartitionVault: () -> Unit,
+    onOpenPreFlashHealth: () -> Unit = {},
+    onOpenEmergencyKit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -48,7 +50,7 @@ fun BiosLifeSaverMenuScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "LIFE SAVER MENU [4 TOOLS]",
+            title = "LIFE SAVER MENU [6 TOOLS]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -119,6 +121,38 @@ fun BiosLifeSaverMenuScreen(
                 )
                 Text(
                     text = "   Dumps active boot/init_boot, vbmeta & dtbo from /dev/block/by-name/ to /sdcard/MaestroBackups/ with SHA-256.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "5. Pre-Flash Health Check",
+                    rightTag = "[RO]",
+                    selected = false,
+                    onClick = onOpenPreFlashHealth,
+                    labelColor = AwardBiosColors.VgaCyan,
+                    modifier = Modifier.testTag("bios_lifesaver_health")
+                )
+                Text(
+                    text = "   Audits A/B slot, Virtual A/B, AVB lock state, dm-verity, KMI, battery & free /data storage.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "6. Safe-Mode & Rescue Kit",
+                    rightTag = "[SCRIPT]",
+                    selected = false,
+                    onClick = onOpenEmergencyKit,
+                    labelColor = AwardBiosColors.VgaYellow,
+                    modifier = Modifier.testTag("bios_lifesaver_safemode")
+                )
+                Text(
+                    text = "   Generates ADB/Fastboot recovery commands, module-disable .sh script & OEM hardware key combos.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )

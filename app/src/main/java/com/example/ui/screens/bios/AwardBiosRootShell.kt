@@ -114,7 +114,8 @@ fun AwardBiosRootShell(
                         onCopyMaestroAsset = viewModel::copyMaestroAsset,
                         onPickModuleZip = onPickModuleZip,
                         onInstallInspectedZip = viewModel::installInspectedModuleZip,
-                        onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) }
+                        onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) },
+                        onCopyCommand = viewModel::copyCommand
                     )
                     BiosScreen.SUPERUSER -> BiosSuperuserScreen(
                         state = state,
@@ -137,7 +138,9 @@ fun AwardBiosRootShell(
                         onOpenRootFinder = { viewModel.navigateBios(BiosScreen.FILE_FINDER) },
                         onOpenTwrpFinder = { viewModel.navigateBios(BiosScreen.TWRP_FINDER) },
                         onOpenRescueKit = { viewModel.navigateBios(BiosScreen.RESCUE_KIT) },
-                        onOpenPartitionVault = { viewModel.navigateBios(BiosScreen.PARTITION_VAULT) }
+                        onOpenPartitionVault = { viewModel.navigateBios(BiosScreen.PARTITION_VAULT) },
+                        onOpenPreFlashHealth = { viewModel.navigateBios(BiosScreen.PRE_FLASH_HEALTH) },
+                        onOpenEmergencyKit = { viewModel.navigateBios(BiosScreen.EMERGENCY_KIT) }
                     )
                     BiosScreen.FILE_FINDER -> BiosLineageFinderScreen(
                         state = state,
@@ -165,6 +168,13 @@ fun AwardBiosRootShell(
                         onDumpRecommended = viewModel::dumpRecommendedPartitions,
                         onVerifyBackup = viewModel::verifyVaultBackup,
                         onDeleteBackup = viewModel::deleteVaultBackup,
+                        onCopyCommand = viewModel::copyCommand
+                    )
+                    BiosScreen.PRE_FLASH_HEALTH -> BiosPreFlashHealthScreen(
+                        onCopyCommand = viewModel::copyCommand
+                    )
+                    BiosScreen.EMERGENCY_KIT -> BiosEmergencyKitScreen(
+                        state = state,
                         onCopyCommand = viewModel::copyCommand
                     )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(

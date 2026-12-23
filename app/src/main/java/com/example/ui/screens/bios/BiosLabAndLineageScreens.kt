@@ -240,7 +240,7 @@ fun BiosUnnecessaryLabScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "UNNECESSARY FEATURES [LAB v1.3.8]",
+            title = "UNNECESSARY FEATURES [LAB v1.3.8a]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -426,7 +426,10 @@ fun BiosUnnecessaryLabScreen(
                             text = " [LOCK] CRT Phosphor Palette Mode\n" +
                                 " [LOCK] CRT Scanlines Overlay\n" +
                                 " [LOCK] SHA-256 CPU Stress Bench\n" +
-                                " [LOCK] Mount & Stealth X-Ray (RO)",
+                                " [LOCK] Mount & Stealth X-Ray (RO)\n" +
+                                " [LOCK] Toolchain & PATH Radar (RO)\n" +
+                                " [LOCK] module.prop Manifest Linter\n" +
+                                " [LOCK] SU Engine Compat Matrix (RO)",
                             style = BiosTextStyles.BodyCompact,
                             color = AwardBiosColors.VgaLightGray
                         )
@@ -516,6 +519,9 @@ fun BiosUnnecessaryLabScreen(
                     }
 
                     BiosMountXRaySection(onCopyText = onCopyText)
+                    com.example.ui.screens.material.BiosToolchainRadarSection(onCopyText = onCopyText)
+                    com.example.ui.screens.material.BiosModulePropLinterSection(onCopyText = onCopyText)
+                    com.example.ui.screens.material.BiosSuCompatMatrixSection(onCopyText = onCopyText)
                 }
             }
         }

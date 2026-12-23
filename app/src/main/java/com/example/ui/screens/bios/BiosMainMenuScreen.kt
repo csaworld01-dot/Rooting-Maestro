@@ -89,8 +89,8 @@ fun BiosMainMenuScreen(
         BiosMenuEntry(
             index = 3,
             title = "Life Saver Suite [WEB]",
-            rightTag = "4 TOOLS",
-            helpText = "Open 4-item Life Saver menu: (1) LineageOS Finder, (2) TWRP Finder, (3) Bootloop & Unbrick Rescue Kit, and (4) Stock Partition Dumper & Vault.",
+            rightTag = "6 TOOLS",
+            helpText = "Open 6-item Life Saver menu: LineageOS Finder, TWRP Finder, Rescue Kit, Partition Vault, Pre-Flash Health Check & Safe-Mode Kit.",
             testTag = "bios_menu_file_finder"
         ),
         BiosMenuEntry(
@@ -386,9 +386,12 @@ fun BiosMainMenuScreen(
             }
         }
 
+        // v1.3.8a: Live SoC Clock & Thermal Pulse
+        com.example.ui.screens.material.BiosCpuThermalCard()
+
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.6",
+            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.8a",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)
