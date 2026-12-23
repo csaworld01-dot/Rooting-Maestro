@@ -173,7 +173,8 @@ fun AwardBiosRootShell(
                         onToggleScanlines = viewModel::toggleBiosScanlines,
                         onRunBench = viewModel::runCpuHashBench,
                         onUnlockDevFlag = viewModel::unlockDevFlag,
-                        onLockDevFlag = viewModel::lockDevFlag
+                        onLockDevFlag = viewModel::lockDevFlag,
+                        onCopyText = viewModel::copyCommand
                     )
                     BiosScreen.DEVICE_INFO -> BiosDeviceInfoScreen(
                         state = state,

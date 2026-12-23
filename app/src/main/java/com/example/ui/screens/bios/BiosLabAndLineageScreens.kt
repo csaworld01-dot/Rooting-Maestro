@@ -222,6 +222,7 @@ fun BiosUnnecessaryLabScreen(
     onRunBench: () -> Unit,
     onUnlockDevFlag: () -> Unit,
     onLockDevFlag: () -> Unit,
+    onCopyText: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val tapCount = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -239,7 +240,7 @@ fun BiosUnnecessaryLabScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "UNNECESSARY FEATURES [LAB v1.3.6]",
+            title = "UNNECESSARY FEATURES [LAB v1.3.8]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -424,7 +425,8 @@ fun BiosUnnecessaryLabScreen(
                         Text(
                             text = " [LOCK] CRT Phosphor Palette Mode\n" +
                                 " [LOCK] CRT Scanlines Overlay\n" +
-                                " [LOCK] SHA-256 CPU Stress Bench",
+                                " [LOCK] SHA-256 CPU Stress Bench\n" +
+                                " [LOCK] Mount & Stealth X-Ray (RO)",
                             style = BiosTextStyles.BodyCompact,
                             color = AwardBiosColors.VgaLightGray
                         )
@@ -512,6 +514,8 @@ fun BiosUnnecessaryLabScreen(
                             color = AwardBiosColors.VgaGreen
                         )
                     }
+
+                    BiosMountXRaySection(onCopyText = onCopyText)
                 }
             }
         }

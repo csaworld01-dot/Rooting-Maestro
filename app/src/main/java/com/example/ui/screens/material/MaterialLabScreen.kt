@@ -196,7 +196,7 @@ fun MaterialLabScreen(
                                 modifier = Modifier.testTag("lab_secret_badge")
                             ) {
                                 Text(
-                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.1.1-LAB",
+                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.3.8-LAB",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.Bold
@@ -209,9 +209,9 @@ fun MaterialLabScreen(
                         }
                         Text(
                             text = when {
-                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 7 experimental test features are unlocked below."
-                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.1.1-LAB to unlock."
-                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.1.1-LAB badge 7 times to unlock."
+                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 8 experimental test features are unlocked below."
+                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.3.8-LAB to unlock."
+                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.3.8-LAB badge 7 times to unlock."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -546,6 +546,11 @@ fun MaterialLabScreen(
             item {
                 HeapTelemetryLabCard()
             }
+
+            // Lab 8 (v1.3.8): Read-only Mount & Process Stealth X-Ray
+            item {
+                MountStealthXRayLabCard(onCopyText = onCopyText)
+            }
             }
 
             item { Spacer(Modifier.height(14.dp)) }
@@ -562,7 +567,8 @@ private fun LockedLabVaultCard() {
         "Quick SHA-256 String Hasher",
         "Sandbox & Build Diagnostic Dump",
         "Live Read-Only getprop Radar",
-        "JVM Heap & GC Telemetry Pulse"
+        "JVM Heap & GC Telemetry Pulse",
+        "Mount & Process Stealth X-Ray (Read-Only)"
     )
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -593,7 +599,7 @@ private fun LockedLabVaultCard() {
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "MAESTRO_DEV=0  •  7 test features disabled",
+                        text = "MAESTRO_DEV=0  •  8 test features disabled",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = MaterialTheme.colorScheme.tertiary
                     )
