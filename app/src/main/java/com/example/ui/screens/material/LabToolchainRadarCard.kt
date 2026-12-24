@@ -94,7 +94,7 @@ internal fun LabToolchainRadarCard(
                     Column {
                         Text("Toolchain & PATH Radar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                         Text(
-                            text = "v1.3.8b • Live ABI, VNDK & binary probe",
+                            text = "v1.3.8c.1 • Live ABI, VNDK & binary probe",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

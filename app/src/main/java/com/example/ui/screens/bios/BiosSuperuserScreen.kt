@@ -295,7 +295,7 @@ internal fun BiosMaestroReinstallSection(
 ) {
     val status = state.rootAccess.status
     val report = state.maestroSuHealth
-    if (status == RootStatusLevel.UNKNOWN || status == RootStatusLevel.CHECKING) return
+    if (status != RootStatusLevel.GRANTED) return
     if (report.health == MaestroSuInstallHealth.COMPLETE) return
 
     val isPartial = report.health == MaestroSuInstallHealth.PARTIAL

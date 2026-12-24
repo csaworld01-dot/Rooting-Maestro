@@ -5,6 +5,7 @@ import com.example.data.model.MaestroSuInstallHealth
 import com.example.data.model.RootAccessState
 import com.example.data.model.RootStatusLevel
 import com.example.data.repository.MaestroSuReleaseInstaller
+import com.example.ui.screens.material.shouldShowMaestroReinstallButton
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -174,5 +175,83 @@ class MaestroSuReinstallTest {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             MaestroSuReleaseInstaller.sha256Hex(ByteArray(0))
         )
+    }
+
+    @Test
+    fun shouldShowMaestroReinstallButton_onlyWhenRootGrantedAndNotComplete() {
+        assertFalse(shouldShowMaestroReinstallButton(RootStatusLevel.UNKNOWN, MaestroSuInstallHealth.COMPLETELY_MISSING))
+        assertFalse(shouldShowMaestroReinstallButton(RootStatusLevel.CHECKING, MaestroSuInstallHealth.PARTIAL))
+        assertFalse(shouldShowMaestroReinstallButton(RootStatusLevel.DENIED_OR_UNAVAILABLE, MaestroSuInstallHealth.COMPLETELY_MISSING))
+        assertFalse(shouldShowMaestroReinstallButton(RootStatusLevel.DENIED_OR_UNAVAILABLE, MaestroSuInstallHealth.PARTIAL))
+        assertFalse(shouldShowMaestroReinstallButton(RootStatusLevel.GRANTED, MaestroSuInstallHealth.COMPLETE))
+
+        assertTrue(shouldShowMaestroReinstallButton(RootStatusLevel.GRANTED, MaestroSuInstallHealth.PARTIAL))
+        assertTrue(shouldShowMaestroReinstallButton(RootStatusLevel.GRANTED, MaestroSuInstallHealth.COMPLETELY_MISSING))
+    }
+
+    @Test
+    fun findMatchingReleaseAcrossPages_cyclesToEarlierReleaseAndPrerelease() {
+        val page1 = """
+            [
+              { "tag_name": "v1.4.0", "draft": false, "prerelease": false, "assets": [] },
+              { "tag_name": "v1.3.9-pre", "draft": false, "prerelease": true, "assets": [] }
+            ]
+        """.trimIndent()
+        val page2 = """
+            [
+              { "tag_name": "v1.3.8b", "draft": false, "prerelease": false, "assets": [] },
+              {
+                "tag_name": "v1.3.7-pre",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "maestro-su-arm64-v8a",
+                    "browser_download_url": "https://example.com/v1.3.7/maestro-su-arm64-v8a"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val pagesRequested = mutableListOf<Int>()
+        val result = MaestroSuReleaseInstaller.findMatchingReleaseAcrossPages(
+            preferredAbis = listOf("arm64-v8a"),
+            pageSize = 2,
+            maxPages = 5,
+            fetchPage = { page ->
+                pagesRequested.add(page)
+                when (page) {
+                    1 -> Result.success(page1)
+                    2 -> Result.success(page2)
+                    else -> Result.success("[]")
+                }
+            }
+        )
+
+        assertTrue(result.isSuccess)
+        val search = result.getOrThrow()
+        assertEquals(listOf(1, 2), pagesRequested)
+        assertEquals(2, search.pagesChecked)
+        assertEquals(4, search.releasesChecked)
+        assertNotNull(search.match)
+        assertEquals("v1.3.7-pre", search.match!!.releaseTag)
+        assertTrue(search.match!!.isPrerelease)
+
+        // When no release across all pages has binaries, stops cleanly when page < pageSize
+        val emptyPages = MaestroSuReleaseInstaller.findMatchingReleaseAcrossPages(
+            preferredAbis = listOf("arm64-v8a"),
+            pageSize = 2,
+            maxPages = 5,
+            fetchPage = { page ->
+                when (page) {
+                    1 -> Result.success(page1)
+                    else -> Result.success("""[{"tag_name":"v1.0.0","draft":false,"prerelease":false,"assets":[]}]""")
+                }
+            }
+        ).getOrThrow()
+        assertNull(emptyPages.match)
+        assertEquals(3, emptyPages.releasesChecked)
+        assertEquals(2, emptyPages.pagesChecked)
     }
 }

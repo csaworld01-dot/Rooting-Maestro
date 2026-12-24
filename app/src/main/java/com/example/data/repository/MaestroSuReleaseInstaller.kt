@@ -192,6 +192,69 @@ object MaestroSuReleaseInstaller {
         return null
     }
 
+    data class ReleaseSearchResult(
+        val match: MaestroReleaseAssetMatch?,
+        val releasesChecked: Int,
+        val pagesChecked: Int
+    )
+
+    /**
+     * Walks backward through paginated GitHub Releases & Pre-releases (newest -> oldest)
+     * until a release/pre-release containing a matching `maestro-su` binary or standalone
+     * binaries zip is found, or until all pages are exhausted.
+     */
+    fun findMatchingReleaseAcrossPages(
+        preferredAbis: List<String>,
+        pageSize: Int = 30,
+        maxPages: Int = 20,
+        onProgress: (String) -> Unit = {},
+        fetchPage: (page: Int) -> Result<String>
+    ): Result<ReleaseSearchResult> {
+        var totalChecked = 0
+        for (page in 1..maxPages) {
+            if (page == 1) {
+                onProgress("Checking latest GitHub Releases & pre-releases…")
+            } else {
+                onProgress("Not found in latest $totalChecked release(s) — checking older releases (page $page)…")
+            }
+
+            val pageJson = fetchPage(page).getOrElse { err ->
+                return Result.failure(
+                    IllegalStateException(
+                        if (totalChecked > 0) {
+                            "Failed loading page $page after checking $totalChecked release(s): ${err.message}"
+                        } else {
+                            err.message ?: "GitHub API request failed"
+                        }
+                    )
+                )
+            }
+
+            val arr = runCatching { JSONArray(pageJson) }.getOrNull()
+                ?: return Result.failure(IllegalStateException("Invalid JSON returned by GitHub Releases API (page $page)."))
+
+            if (arr.length() == 0) {
+                return Result.success(ReleaseSearchResult(null, totalChecked, page - 1))
+            }
+
+            for (i in 0 until arr.length()) {
+                val relObj = arr.optJSONObject(i) ?: continue
+                totalChecked++
+                if (relObj.optBoolean("draft", false)) continue
+                val singleArr = JSONArray().put(relObj).toString()
+                val match = findMatchingReleaseAsset(singleArr, preferredAbis)
+                if (match != null) {
+                    return Result.success(ReleaseSearchResult(match, totalChecked, page))
+                }
+            }
+
+            if (arr.length() < pageSize) {
+                return Result.success(ReleaseSearchResult(null, totalChecked, page))
+            }
+        }
+        return Result.success(ReleaseSearchResult(null, totalChecked, maxPages))
+    }
+
     suspend fun fetchAndReinstallFromGitHub(
         context: Context,
         suPath: String,
@@ -205,26 +268,38 @@ object MaestroSuReleaseInstaller {
             )
         }
 
-        val apiUrl = "https://api.github.com/repos/$repoSlug/releases?per_page=15"
-        onProgress("Checking GitHub Releases & pre-releases for $repoSlug…")
-        val jsonBytes = httpGetBytes(apiUrl, accept = "application/vnd.github+json").getOrElse { err ->
+        val pageSize = 30
+        val searchResult = findMatchingReleaseAcrossPages(
+            preferredAbis = Build.SUPPORTED_ABIS.toList(),
+            pageSize = pageSize,
+            maxPages = 20,
+            onProgress = onProgress,
+            fetchPage = { page ->
+                val apiUrl = "https://api.github.com/repos/$repoSlug/releases?per_page=$pageSize&page=$page"
+                httpGetBytes(apiUrl, accept = "application/vnd.github+json")
+                    .map { it.toString(Charsets.UTF_8) }
+            }
+        ).getOrElse { err ->
             return@withContext Result.failure(
                 IllegalStateException("Could not reach GitHub API for $repoSlug: ${err.message}")
             )
         }
 
-        val match = findMatchingReleaseAsset(
-            releasesJson = jsonBytes.toString(Charsets.UTF_8),
-            preferredAbis = Build.SUPPORTED_ABIS.toList()
-        ) ?: return@withContext Result.failure(
+        val match = searchResult.match ?: return@withContext Result.failure(
             IllegalStateException(
-                "No maestro-su-standalone-binaries asset found in Releases/pre-releases of github.com/$repoSlug yet. " +
-                    "Upload the CI artifact zip (or maestro-su-<abi> binary) to a GitHub Release or Pre-release and try again."
+                "Searched ${searchResult.releasesChecked} release(s)/pre-release(s) in github.com/$repoSlug " +
+                    "and found no maestro-su-standalone-binaries asset. Upload the CI artifact zip " +
+                    "(or maestro-su-<abi> binary) to a GitHub Release or Pre-release and try again."
             )
         )
 
         val relKind = if (match.isPrerelease) "pre-release" else "release"
-        onProgress("Downloading ${match.assetName} from ${match.releaseTag} ($relKind)…")
+        val fallbackNote = if (searchResult.releasesChecked > 1) {
+            " (found at #${searchResult.releasesChecked} checked)"
+        } else {
+            ""
+        }
+        onProgress("Downloading ${match.assetName} from ${match.releaseTag} ($relKind)$fallbackNote…")
         val downloaded = httpGetBytes(match.downloadUrl, accept = "application/octet-stream").getOrElse { err ->
             return@withContext Result.failure(
                 IllegalStateException("Failed downloading ${match.assetName}: ${err.message}")
@@ -334,7 +409,7 @@ object MaestroSuReleaseInstaller {
                 readTimeout = 25_000
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", accept)
-                setRequestProperty("User-Agent", "RootingMaestro/1.3.8b")
+                setRequestProperty("User-Agent", "RootingMaestro/1.3.8c.1")
             }
             try {
                 val code = conn.responseCode

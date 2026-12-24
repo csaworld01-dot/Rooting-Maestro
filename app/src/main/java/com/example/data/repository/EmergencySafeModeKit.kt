@@ -74,7 +74,7 @@ object EmergencySafeModeKit {
                 }
                 val script = buildString {
                     appendLine("#!/bin/sh")
-                    appendLine("# Rooting Maestro v1.3.8b — Module Emergency Disable Script")
+                    appendLine("# Rooting Maestro v1.3.8c.1 — Module Emergency Disable Script")
                     appendLine("echo 'Waiting for ADB recovery/boot connection...'")
                     appendLine("adb wait-for-device")
                     if (safeModuleId.isNotEmpty()) {
@@ -106,7 +106,7 @@ object EmergencySafeModeKit {
                 }
                 val script = buildString {
                     appendLine("#!/bin/sh")
-                    appendLine("# Rooting Maestro v1.3.8b — Stuck Logo Recovery Script")
+                    appendLine("# Rooting Maestro v1.3.8c.1 — Stuck Logo Recovery Script")
                     if (otherSlot.isNotEmpty()) {
                         appendLine("fastboot getvar current-slot")
                         appendLine("fastboot set_active $otherSlot")
@@ -132,7 +132,7 @@ object EmergencySafeModeKit {
                 val primary = "fastboot flash $flashedPart stock_${targetPartition}.img && fastboot reboot"
                 val script = buildString {
                     appendLine("#!/bin/sh")
-                    appendLine("# Rooting Maestro v1.3.8b — Stock $targetPartition Restore")
+                    appendLine("# Rooting Maestro v1.3.8c.1 — Stock $targetPartition Restore")
                     appendLine("fastboot devices")
                     appendLine("fastboot flash $flashedPart stock_${targetPartition}.img")
                     appendLine("# Uncomment ONLY if you previously flashed custom vbmeta:")
@@ -155,7 +155,7 @@ object EmergencySafeModeKit {
                 val primary = "adb reboot bootloader"
                 val script = buildString {
                     appendLine("#!/bin/sh")
-                    appendLine("# Rooting Maestro v1.3.8b — Post-OTA Re-Root Checklist")
+                    appendLine("# Rooting Maestro v1.3.8c.1 — Post-OTA Re-Root Checklist")
                     appendLine("adb shell getprop ro.build.display.id")
                     appendLine("adb shell getprop ro.boot.slot_suffix")
                     appendLine("adb shell uname -r")

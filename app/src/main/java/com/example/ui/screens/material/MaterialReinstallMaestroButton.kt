@@ -52,14 +52,14 @@ import com.example.ui.viewmodel.MaestroUiState
 internal val MaestroPartialOrange = Color(0xFFF59E0B)
 internal val MaestroMissingRed = Color(0xFFEF4444)
 
+internal fun shouldShowMaestroReinstallButton(
+    status: RootStatusLevel,
+    health: MaestroSuInstallHealth
+): Boolean = status == RootStatusLevel.GRANTED && health != MaestroSuInstallHealth.COMPLETE
+
 @Composable
-internal fun shouldShowMaestroReinstallButton(state: MaestroUiState): Boolean {
-    val status = state.rootAccess.status
-    if (status == RootStatusLevel.UNKNOWN || status == RootStatusLevel.CHECKING) {
-        return false
-    }
-    return state.maestroSuHealth.health != MaestroSuInstallHealth.COMPLETE
-}
+internal fun shouldShowMaestroReinstallButton(state: MaestroUiState): Boolean =
+    shouldShowMaestroReinstallButton(state.rootAccess.status, state.maestroSuHealth.health)
 
 @Composable
 internal fun MaestroSuSmartReinstallButton(
