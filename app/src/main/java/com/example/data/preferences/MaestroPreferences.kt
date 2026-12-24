@@ -26,7 +26,8 @@ data class StoredSettings(
     val bookmarkedCommandIds: Set<String> = emptySet(),
     val biosScanlinesEnabled: Boolean = true,
     val devFlagUnlocked: Boolean = false,
-    val legacySuEnabled: Boolean = false
+    val legacySuEnabled: Boolean = false,
+    val maestroGithubRepo: String = ""
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -41,6 +42,7 @@ class MaestroPreferences(private val context: Context) {
         val BIOS_SCANLINES = booleanPreferencesKey("bios_scanlines_enabled")
         val DEV_FLAG_UNLOCKED = booleanPreferencesKey("maestro_dev_flag_unlocked")
         val LEGACY_SU_ENABLED = booleanPreferencesKey("legacy_su_enabled")
+        val MAESTRO_GITHUB_REPO = stringPreferencesKey("maestro_github_repo")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -53,7 +55,8 @@ class MaestroPreferences(private val context: Context) {
             bookmarkedCommandIds = prefs[Keys.BOOKMARKED_CMDS] ?: emptySet(),
             biosScanlinesEnabled = prefs[Keys.BIOS_SCANLINES] ?: true,
             devFlagUnlocked = prefs[Keys.DEV_FLAG_UNLOCKED] ?: false,
-            legacySuEnabled = prefs[Keys.LEGACY_SU_ENABLED] ?: false
+            legacySuEnabled = prefs[Keys.LEGACY_SU_ENABLED] ?: false,
+            maestroGithubRepo = prefs[Keys.MAESTRO_GITHUB_REPO] ?: ""
         )
     }
 
@@ -83,6 +86,10 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setLegacySuEnabled(enabled: Boolean) {
         context.maestroDataStore.edit { it[Keys.LEGACY_SU_ENABLED] = enabled }
+    }
+
+    suspend fun setMaestroGithubRepo(repoSlug: String) {
+        context.maestroDataStore.edit { it[Keys.MAESTRO_GITHUB_REPO] = repoSlug }
     }
 
     suspend fun toggleStepCompleted(stepId: String) {

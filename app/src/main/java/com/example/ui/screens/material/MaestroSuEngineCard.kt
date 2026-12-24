@@ -50,6 +50,7 @@ internal fun MaestroSuEngineCard(
     onBootstrap: () -> Unit,
     onCopyAsset: (String, String) -> Unit,
     onSetUidPolicy: (Int, Boolean) -> Unit,
+    onOpenReinstallMaestro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val bundle = state.maestroBundleInfo
@@ -220,6 +221,11 @@ internal fun MaestroSuEngineCard(
                     }
                 }
             }
+
+            MaestroSuSmartReinstallButton(
+                state = state,
+                onClick = onOpenReinstallMaestro
+            )
 
             state.maestroBootstrapLog?.let { log ->
                 Surface(

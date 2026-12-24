@@ -475,6 +475,21 @@ data class MaestroSuBundleInfo(
     val binaryInstalledOnDevice: Boolean = false
 )
 
+enum class MaestroSuInstallHealth(val label: String) {
+    COMPLETE("Installed & Active"),
+    PARTIAL("Partially Missing"),
+    COMPLETELY_MISSING("Completely Missing")
+}
+
+data class MaestroSuHealthReport(
+    val health: MaestroSuInstallHealth,
+    val binaryPresent: Boolean,
+    val daemonOnline: Boolean,
+    val sbinSuIsMaestro: Boolean,
+    val bootHookInstalled: Boolean,
+    val missingComponents: List<String>
+)
+
 enum class SuPolicyDecision(val id: String, val label: String) {
     ALLOW("allow", "Allow"),
     DENY("deny", "Deny"),

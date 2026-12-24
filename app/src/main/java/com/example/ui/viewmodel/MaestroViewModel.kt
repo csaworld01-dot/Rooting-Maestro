@@ -18,6 +18,7 @@ import com.example.data.model.InstalledModule
 import com.example.data.model.LifeSaverSection
 import com.example.data.model.LineageWebLookupResult
 import com.example.data.model.MaestroSuBundleInfo
+import com.example.data.model.MaestroSuHealthReport
 import com.example.data.model.MaestroSuPolicyEntry
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.MaterialTab
@@ -56,6 +57,7 @@ import com.example.data.repository.ExactFileMatcher
 import com.example.data.repository.GuideContentRepository
 import com.example.data.repository.LineageLookupService
 import com.example.data.repository.MaestroSuEngine
+import com.example.data.repository.MaestroSuReleaseInstaller
 import com.example.data.repository.ModuleStoreService
 import com.example.data.repository.PartitionVaultManager
 import com.example.data.repository.RootShellManager
@@ -130,6 +132,13 @@ data class MaestroUiState(
     val superuserLoading: Boolean = false,
     val maestroBootstrapRunning: Boolean = false,
     val maestroBootstrapLog: String? = null,
+    // Smart re-install maestro-su from GitHub Releases/Pre-releases
+    val maestroGithubRepo: String = "",
+    val maestroReinstallRunning: Boolean = false,
+    val maestroReinstallProgress: String? = null,
+    val maestroReinstallLog: String? = null,
+    val maestroReinstallError: String? = null,
+    val showReinstallMaestroDialog: Boolean = false,
     // Web Module Store state
     val moduleStoreCategory: ModuleStoreCategory = ModuleStoreCategory.ALL,
     val moduleStoreSearchQuery: String = "",
@@ -156,6 +165,9 @@ data class MaestroUiState(
         get() = com.example.data.repository.RootShellManager.resolveSafeModuleRootDir(
             selectedModuleRootDir ?: rootAccess.moduleRootDir
         )
+
+    val maestroSuHealth: MaestroSuHealthReport
+        get() = MaestroSuReleaseInstaller.evaluateHealth(rootAccess, maestroBundleInfo)
 
     val filteredModules: List<InstalledModule>
         get() = com.example.data.repository.RootShellManager.filterModules(
@@ -215,7 +227,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         bookmarkedCommandIds = stored.bookmarkedCommandIds,
                         biosScanlinesEnabled = stored.biosScanlinesEnabled,
                         devFlagUnlocked = stored.devFlagUnlocked,
-                        legacySuEnabled = stored.legacySuEnabled
+                        legacySuEnabled = stored.legacySuEnabled,
+                        maestroGithubRepo = stored.maestroGithubRepo
                     )
                 }
             }
@@ -881,6 +894,106 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                     _events.emit(MaestroUiEvent.ShowMessage("maestro-su bootstrap failed."))
+                }
+            )
+        }
+    }
+
+    fun openReinstallMaestroDialog() {
+        _uiState.update {
+            it.copy(
+                showReinstallMaestroDialog = true,
+                maestroReinstallError = null,
+                maestroReinstallProgress = null
+            )
+        }
+    }
+
+    fun dismissReinstallMaestroDialog() {
+        if (_uiState.value.maestroReinstallRunning) return
+        _uiState.update {
+            it.copy(
+                showReinstallMaestroDialog = false,
+                maestroReinstallError = null,
+                maestroReinstallProgress = null
+            )
+        }
+    }
+
+    fun saveMaestroGithubRepo(rawInput: String) {
+        val normalized = MaestroSuReleaseInstaller.normalizeRepoSlug(rawInput)
+        _uiState.update { it.copy(maestroGithubRepo = normalized) }
+        viewModelScope.launch {
+            preferences.setMaestroGithubRepo(normalized)
+        }
+    }
+
+    fun reinstallMaestroSuFromGitHub(rawRepoInput: String) {
+        if (_uiState.value.maestroReinstallRunning) return
+        val normalized = MaestroSuReleaseInstaller.normalizeRepoSlug(rawRepoInput)
+        if (!MaestroSuReleaseInstaller.isValidRepoSlug(normalized)) {
+            _uiState.update {
+                it.copy(
+                    maestroReinstallError = "Enter a valid GitHub repository (owner/repo or https://github.com/owner/repo)."
+                )
+            }
+            return
+        }
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound
+        if (access.status != RootStatusLevel.GRANTED || su.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    maestroReinstallError = "Root access is required to re-install maestro-su into /data/adb/maestro."
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                maestroGithubRepo = normalized,
+                maestroReinstallRunning = true,
+                maestroReinstallProgress = "Contacting GitHub Releases for $normalized…",
+                maestroReinstallLog = null,
+                maestroReinstallError = null
+            )
+        }
+        viewModelScope.launch {
+            preferences.setMaestroGithubRepo(normalized)
+            val result = MaestroSuReleaseInstaller.fetchAndReinstallFromGitHub(
+                context = getApplication(),
+                suPath = su,
+                rawRepoInput = normalized,
+                onProgress = { status ->
+                    _uiState.update { it.copy(maestroReinstallProgress = status) }
+                }
+            )
+            val bundle = maestroSuEngine.inspectBundledAssets()
+            result.fold(
+                onSuccess = { log ->
+                    _uiState.update {
+                        it.copy(
+                            maestroReinstallRunning = false,
+                            maestroReinstallProgress = null,
+                            maestroReinstallLog = log,
+                            maestroReinstallError = null,
+                            maestroBundleInfo = bundle
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage("maestro-su re-installed from GitHub — re-checking status…"))
+                    checkRootAccess()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            maestroReinstallRunning = false,
+                            maestroReinstallProgress = null,
+                            maestroReinstallError = err.message ?: "Failed to fetch or re-install maestro-su.",
+                            maestroBundleInfo = bundle
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage("maestro-su re-install failed."))
                 }
             )
         }

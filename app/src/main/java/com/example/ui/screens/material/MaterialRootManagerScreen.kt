@@ -106,6 +106,7 @@ fun MaterialRootManagerScreen(
     onBootstrapMaestroSu: () -> Unit,
     onCopyMaestroAsset: (String, String) -> Unit,
     onSetMaestroUidPolicy: (Int, Boolean) -> Unit,
+    onOpenReinstallMaestro: () -> Unit = {},
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
     onClearZipState: () -> Unit,
@@ -271,7 +272,8 @@ fun MaterialRootManagerScreen(
                             state = state,
                             onBootstrap = onBootstrapMaestroSu,
                             onCopyAsset = onCopyMaestroAsset,
-                            onSetUidPolicy = onSetMaestroUidPolicy
+                            onSetUidPolicy = onSetMaestroUidPolicy,
+                            onOpenReinstallMaestro = onOpenReinstallMaestro
                         )
                     }
                     item {

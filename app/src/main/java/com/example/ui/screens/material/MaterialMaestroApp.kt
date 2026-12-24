@@ -293,6 +293,7 @@ fun MaterialMaestroApp(
                                 onBootstrapMaestroSu = viewModel::bootstrapMaestroSu,
                                 onCopyMaestroAsset = viewModel::copyMaestroAsset,
                                 onSetMaestroUidPolicy = viewModel::setMaestroUidPolicy,
+                                onOpenReinstallMaestro = viewModel::openReinstallMaestroDialog,
                                 onPickModuleZip = onPickModuleZip,
                                 onInstallInspectedZip = viewModel::installInspectedModuleZip,
                                 onClearZipState = viewModel::clearModuleZipState,
@@ -306,7 +307,8 @@ fun MaterialMaestroApp(
                                 onRestoreMagiskSu = viewModel::restoreMagiskSu,
                                 onCheckRoot = viewModel::checkRootAccess,
                                 onUpdatePolicy = viewModel::updateSuperuserPolicy,
-                                onClearLogs = viewModel::clearSuperuserLogs
+                                onClearLogs = viewModel::clearSuperuserLogs,
+                                onOpenReinstallMaestro = viewModel::openReinstallMaestroDialog
                             )
                             MaterialTab.MODULES -> MaterialModuleStoreScreen(
                                 state = state,
@@ -378,5 +380,15 @@ fun MaterialMaestroApp(
                 }
             }
         }
+    }
+
+    if (state.showReinstallMaestroDialog) {
+        ReinstallMaestroSuDialog(
+            state = state,
+            onDismiss = viewModel::dismissReinstallMaestroDialog,
+            onFetchAndInstall = viewModel::reinstallMaestroSuFromGitHub,
+            onInstallBundled = viewModel::bootstrapMaestroSu,
+            onCheckRoot = viewModel::checkRootAccess
+        )
     }
 }

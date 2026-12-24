@@ -116,6 +116,8 @@ fun AwardBiosRootShell(
                         onUnroot = viewModel::requestUnroot,
                         onBootstrapMaestroSu = viewModel::bootstrapMaestroSu,
                         onCopyMaestroAsset = viewModel::copyMaestroAsset,
+                        onReinstallFromGitHub = viewModel::reinstallMaestroSuFromGitHub,
+                        onSaveGithubRepo = viewModel::saveMaestroGithubRepo,
                         onPickModuleZip = onPickModuleZip,
                         onInstallInspectedZip = viewModel::installInspectedModuleZip,
                         onClearZipState = viewModel::clearModuleZipState,
@@ -128,7 +130,10 @@ fun AwardBiosRootShell(
                         onTakeOverSu = viewModel::bootstrapMaestroSu,
                         onRestoreMagiskSu = viewModel::restoreMagiskSu,
                         onUpdatePolicy = viewModel::updateSuperuserPolicy,
-                        onClearLogs = viewModel::clearSuperuserLogs
+                        onClearLogs = viewModel::clearSuperuserLogs,
+                        onReinstallFromGitHub = viewModel::reinstallMaestroSuFromGitHub,
+                        onSaveGithubRepo = viewModel::saveMaestroGithubRepo,
+                        onCheckRoot = viewModel::checkRootAccess
                     )
                     BiosScreen.MODULE_STORE -> BiosModuleStoreScreen(
                         state = state,

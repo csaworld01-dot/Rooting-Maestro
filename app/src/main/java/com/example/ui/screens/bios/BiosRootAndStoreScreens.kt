@@ -60,6 +60,8 @@ fun BiosRootManagerScreen(
     onUnroot: () -> Unit,
     onBootstrapMaestroSu: () -> Unit,
     onCopyMaestroAsset: (String, String) -> Unit,
+    onReinstallFromGitHub: (String) -> Unit = {},
+    onSaveGithubRepo: (String) -> Unit = {},
     onPickModuleZip: () -> Unit,
     onInstallInspectedZip: () -> Unit,
     onClearZipState: () -> Unit = {},
@@ -326,6 +328,13 @@ fun BiosRootManagerScreen(
                             testTag = "bios_bootstrap_maestro_button"
                         )
                     }
+                    BiosMaestroReinstallSection(
+                        state = state,
+                        onReinstallFromGitHub = onReinstallFromGitHub,
+                        onSaveGithubRepo = onSaveGithubRepo,
+                        onInstallBundled = onBootstrapMaestroSu,
+                        onCheckRoot = onCheckRoot
+                    )
                     state.maestroBootstrapLog?.let { log ->
                         Text(
                             text = log.take(240),

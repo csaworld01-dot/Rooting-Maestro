@@ -68,6 +68,7 @@ fun MaterialSuperuserScreen(
     onCheckRoot: () -> Unit,
     onUpdatePolicy: (Int, SuPolicyDecision, Boolean, String) -> Unit,
     onClearLogs: () -> Unit,
+    onOpenReinstallMaestro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val access = state.rootAccess
@@ -229,6 +230,11 @@ fun MaterialSuperuserScreen(
                                 Text("Refresh")
                             }
                         }
+
+                        MaestroSuSmartReinstallButton(
+                            state = state,
+                            onClick = onOpenReinstallMaestro
+                        )
                     }
                 }
             }

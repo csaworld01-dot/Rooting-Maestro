@@ -1,0 +1,361 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.os.Build
+import android.os.Process
+import com.example.data.model.MaestroSuBundleInfo
+import com.example.data.model.MaestroSuHealthReport
+import com.example.data.model.MaestroSuInstallHealth
+import com.example.data.model.RootAccessState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.zip.ZipInputStream
+
+data class MaestroReleaseAssetMatch(
+    val releaseTag: String,
+    val isPrerelease: Boolean,
+    val assetName: String,
+    val downloadUrl: String,
+    val isZipArchive: Boolean,
+    val matchedAbi: String,
+    val sha256SumsUrl: String?
+)
+
+/**
+ * Smart detector + real GitHub Releases/Pre-releases fetcher & root re-installer
+ * for standalone `maestro-su` binaries (`maestro-su-standalone-binaries` /
+ * `Maestro-standalone-binaries` or direct `maestro-su-<abi>` assets).
+ */
+object MaestroSuReleaseInstaller {
+
+    private val REPO_SLUG_REGEX = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+    private val SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
+    private const val MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024 // 16 MB safety ceiling
+
+    fun evaluateHealth(
+        access: RootAccessState,
+        bundle: MaestroSuBundleInfo?
+    ): MaestroSuHealthReport {
+        val binaryPresent = access.isStandaloneMaestroSu || (bundle?.binaryInstalledOnDevice == true)
+        val daemonOnline = access.maestroDaemonOnline
+        val sbinLinked = access.sbinSuIsMaestro
+        val bootHook = access.bootTakeoverInstalled
+        val homeExists = bundle?.environmentBootstrapped == true
+
+        val missing = mutableListOf<String>()
+        if (!binaryPresent) missing.add("maestro-su binary")
+        if (!daemonOnline) missing.add("maestrod daemon")
+        if (!sbinLinked) missing.add("/sbin/su symlink")
+        if (!bootHook) missing.add("boot takeover hook")
+
+        val presentCount = listOf(binaryPresent, daemonOnline, sbinLinked, bootHook).count { it }
+        val health = when {
+            presentCount == 4 -> MaestroSuInstallHealth.COMPLETE
+            presentCount > 0 || homeExists -> MaestroSuInstallHealth.PARTIAL
+            else -> MaestroSuInstallHealth.COMPLETELY_MISSING
+        }
+        return MaestroSuHealthReport(
+            health = health,
+            binaryPresent = binaryPresent,
+            daemonOnline = daemonOnline,
+            sbinSuIsMaestro = sbinLinked,
+            bootHookInstalled = bootHook,
+            missingComponents = missing
+        )
+    }
+
+    fun normalizeRepoSlug(rawInput: String): String {
+        val cleaned = rawInput.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removePrefix("github.com/")
+            .trim('/')
+            .removeSuffix(".git")
+        val parts = cleaned.split('/')
+        return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else cleaned
+    }
+
+    fun isValidRepoSlug(slug: String): Boolean = REPO_SLUG_REGEX.matches(slug)
+
+    fun verifyElfMagic(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x7F.toByte() &&
+            bytes[1] == 'E'.code.toByte() &&
+            bytes[2] == 'L'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte()
+
+    fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    fun parseExpectedSha256(sumsText: String, targetFileName: String): String? {
+        sumsText.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.isBlank()) return@forEach
+            val parts = line.split(Regex("\\s+"), limit = 2)
+            if (parts.size == 2) {
+                val hash = parts[0].trim().lowercase()
+                val file = parts[1].trim().removePrefix("*").substringAfterLast('/')
+                if (file.equals(targetFileName, ignoreCase = true) && SHA256_REGEX.matches(hash)) {
+                    return hash
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Parses `/repos/{owner}/{repo}/releases?per_page=15` JSON (includes BOTH Releases & Pre-releases)
+     * and returns the best ABI-matched `maestro-su` binary or standalone binaries zip asset.
+     */
+    fun findMatchingReleaseAsset(
+        releasesJson: String,
+        preferredAbis: List<String>
+    ): MaestroReleaseAssetMatch? {
+        val arr = runCatching { JSONArray(releasesJson) }.getOrNull() ?: return null
+        val supportedAbis = preferredAbis.filter { it.isNotBlank() }.ifEmpty { listOf("arm64-v8a", "armeabi-v7a") }
+
+        for (i in 0 until arr.length()) {
+            val rel = arr.optJSONObject(i) ?: continue
+            if (rel.optBoolean("draft", false)) continue
+            val tag = rel.optString("tag_name").ifBlank { rel.optString("name").ifBlank { "latest" } }
+            val isPre = rel.optBoolean("prerelease", false)
+            val assets = rel.optJSONArray("assets") ?: continue
+
+            var sumsUrl: String? = null
+            var zipName: String? = null
+            var zipUrl: String? = null
+            val directByAbi = linkedMapOf<String, Pair<String, String>>()
+
+            for (j in 0 until assets.length()) {
+                val asset = assets.optJSONObject(j) ?: continue
+                val name = asset.optString("name").trim()
+                val url = asset.optString("browser_download_url").trim()
+                if (name.isBlank() || !url.startsWith("https://")) continue
+                val lower = name.lowercase()
+
+                when {
+                    lower.contains("sha256") && lower.endsWith(".txt") -> sumsUrl = url
+                    lower.endsWith(".zip") &&
+                        (lower.contains("maestro-standalone-binaries") ||
+                            lower.contains("maestro-su-standalone-binaries") ||
+                            lower.contains("maestro-su") && lower.contains("bin")) -> {
+                        if (zipUrl == null) {
+                            zipName = name
+                            zipUrl = url
+                        }
+                    }
+                    lower.startsWith("maestro-su-") && !lower.endsWith(".zip") -> {
+                        val abi = name.removePrefix("maestro-su-")
+                        directByAbi[abi] = name to url
+                    }
+                }
+            }
+
+            // 1. Prefer direct ABI-matched binary asset.
+            for (abi in supportedAbis) {
+                val match = directByAbi[abi]
+                if (match != null) {
+                    return MaestroReleaseAssetMatch(
+                        releaseTag = tag,
+                        isPrerelease = isPre,
+                        assetName = match.first,
+                        downloadUrl = match.second,
+                        isZipArchive = false,
+                        matchedAbi = abi,
+                        sha256SumsUrl = sumsUrl
+                    )
+                }
+            }
+
+            // 2. Fallback to standalone binaries zip archive.
+            if (zipName != null && zipUrl != null) {
+                return MaestroReleaseAssetMatch(
+                    releaseTag = tag,
+                    isPrerelease = isPre,
+                    assetName = zipName,
+                    downloadUrl = zipUrl,
+                    isZipArchive = true,
+                    matchedAbi = supportedAbis.first(),
+                    sha256SumsUrl = sumsUrl
+                )
+            }
+        }
+        return null
+    }
+
+    suspend fun fetchAndReinstallFromGitHub(
+        context: Context,
+        suPath: String,
+        rawRepoInput: String,
+        onProgress: (String) -> Unit = {}
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val repoSlug = normalizeRepoSlug(rawRepoInput)
+        if (!isValidRepoSlug(repoSlug)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Enter a valid GitHub repository like owner/Rooting-Maestro.")
+            )
+        }
+
+        val apiUrl = "https://api.github.com/repos/$repoSlug/releases?per_page=15"
+        onProgress("Checking GitHub Releases & pre-releases for $repoSlug…")
+        val jsonBytes = httpGetBytes(apiUrl, accept = "application/vnd.github+json").getOrElse { err ->
+            return@withContext Result.failure(
+                IllegalStateException("Could not reach GitHub API for $repoSlug: ${err.message}")
+            )
+        }
+
+        val match = findMatchingReleaseAsset(
+            releasesJson = jsonBytes.toString(Charsets.UTF_8),
+            preferredAbis = Build.SUPPORTED_ABIS.toList()
+        ) ?: return@withContext Result.failure(
+            IllegalStateException(
+                "No maestro-su-standalone-binaries asset found in Releases/pre-releases of github.com/$repoSlug yet. " +
+                    "Upload the CI artifact zip (or maestro-su-<abi> binary) to a GitHub Release or Pre-release and try again."
+            )
+        )
+
+        val relKind = if (match.isPrerelease) "pre-release" else "release"
+        onProgress("Downloading ${match.assetName} from ${match.releaseTag} ($relKind)…")
+        val downloaded = httpGetBytes(match.downloadUrl, accept = "application/octet-stream").getOrElse { err ->
+            return@withContext Result.failure(
+                IllegalStateException("Failed downloading ${match.assetName}: ${err.message}")
+            )
+        }
+
+        val (binaryFileName, binaryBytes) = if (match.isZipArchive) {
+            onProgress("Extracting maestro-su for ${match.matchedAbi} from ${match.assetName}…")
+            extractAbiBinaryFromZip(downloaded, Build.SUPPORTED_ABIS.toList())
+                ?: return@withContext Result.failure(
+                    IllegalStateException("Archive ${match.assetName} did not contain a matching maestro-su binary for ${Build.SUPPORTED_ABIS.joinToString()}.")
+                )
+        } else {
+            match.assetName to downloaded
+        }
+
+        if (!verifyElfMagic(binaryBytes)) {
+            return@withContext Result.failure(
+                IllegalStateException("Downloaded $binaryFileName is not a valid Android ELF binary.")
+            )
+        }
+
+        val actualHash = sha256Hex(binaryBytes)
+        match.sha256SumsUrl?.let { sumsUrl ->
+            onProgress("Verifying SHA-256 checksum…")
+            val sumsText = httpGetBytes(sumsUrl, accept = "text/plain")
+                .getOrNull()
+                ?.toString(Charsets.UTF_8)
+                .orEmpty()
+            val expected = parseExpectedSha256(sumsText, binaryFileName)
+            if (expected != null && !expected.equals(actualHash, ignoreCase = true)) {
+                return@withContext Result.failure(
+                    IllegalStateException("SHA-256 mismatch for $binaryFileName! Aborting install for safety.")
+                )
+            }
+        }
+
+        val scriptText = runCatching {
+            context.assets.open("maestro_su/install_maestro_su.sh").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+        if (scriptText.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Bundled install_maestro_su.sh asset is missing."))
+        }
+
+        val tmpBin = File(context.cacheDir, "maestro-su-reinstall")
+        val tmpScript = File(context.cacheDir, "install_maestro_su_reinstall.sh")
+        return@withContext try {
+            onProgress("Installing $binaryFileName into /data/adb/maestro/bin/maestro-su via root…")
+            tmpBin.writeBytes(binaryBytes)
+            tmpBin.setReadable(true, false)
+            tmpScript.writeText(scriptText, Charsets.UTF_8)
+            tmpScript.setReadable(true, false)
+
+            val appUid = Process.myUid()
+            val token = UUID.randomUUID().toString().replace("-", "")
+            val cmd = "sh ${shellSingleQuote(tmpScript.absolutePath)} ${shellSingleQuote(tmpBin.absolutePath)} '$appUid' '$token'"
+            val out = runSuScriptCompat(suPath, cmd, timeoutSec = 40L)
+            val summary = buildString {
+                appendLine("Source: $repoSlug @ ${match.releaseTag} ($relKind)")
+                appendLine("Binary: $binaryFileName (${binaryBytes.size} bytes, sha256=${actualHash.take(16)}…)")
+                if (out.stdout.isNotBlank()) appendLine(out.stdout.trim())
+                if (out.stderr.isNotBlank()) appendLine(out.stderr.trim())
+            }.trim()
+
+            if (out.exitCode == 0) {
+                Result.success(summary)
+            } else {
+                Result.failure(IllegalStateException("Install script exited ${out.exitCode}:\n$summary"))
+            }
+        } finally {
+            runCatching { tmpBin.delete() }
+            runCatching { tmpScript.delete() }
+        }
+    }
+
+    private fun extractAbiBinaryFromZip(zipBytes: ByteArray, preferredAbis: List<String>): Pair<String, ByteArray>? {
+        val entries = linkedMapOf<String, ByteArray>()
+        runCatching {
+            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    val baseName = entry.name.substringAfterLast('/')
+                    if (!entry.isDirectory && baseName.startsWith("maestro-su-")) {
+                        val bytes = zis.readBytes()
+                        if (bytes.size <= MAX_DOWNLOAD_BYTES) {
+                            entries[baseName] = bytes
+                        }
+                    }
+                    zis.closeEntry()
+                }
+            }
+        }
+        for (abi in preferredAbis) {
+            val key = "maestro-su-$abi"
+            entries[key]?.let { return key to it }
+        }
+        return entries.entries.firstOrNull()?.let { it.key to it.value }
+    }
+
+    private fun httpGetBytes(urlStr: String, accept: String): Result<ByteArray> = runCatching {
+        var currentUrl = urlStr
+        var redirects = 0
+        while (redirects < 5) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 25_000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", accept)
+                setRequestProperty("User-Agent", "RootingMaestro/1.3.8b")
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 301..308) {
+                    val loc = conn.getHeaderField("Location") ?: error("Redirect without Location")
+                    if (!loc.startsWith("https://")) error("Refusing non-HTTPS redirect")
+                    currentUrl = loc
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) {
+                    val errText = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+                    error("HTTP $code ${errText.take(120)}")
+                }
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.size > MAX_DOWNLOAD_BYTES) error("File exceeds 16 MB limit")
+                return@runCatching bytes
+            } finally {
+                conn.disconnect()
+            }
+        }
+        error("Too many HTTP redirects")
+    }
+}
