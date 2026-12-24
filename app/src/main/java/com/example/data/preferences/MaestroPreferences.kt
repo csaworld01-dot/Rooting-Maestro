@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -27,7 +28,8 @@ data class StoredSettings(
     val biosScanlinesEnabled: Boolean = true,
     val devFlagUnlocked: Boolean = false,
     val legacySuEnabled: Boolean = false,
-    val maestroGithubRepo: String = ""
+    val maestroGithubRepo: String = "",
+    val apiCapOverride: Int = 0
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -43,6 +45,7 @@ class MaestroPreferences(private val context: Context) {
         val DEV_FLAG_UNLOCKED = booleanPreferencesKey("maestro_dev_flag_unlocked")
         val LEGACY_SU_ENABLED = booleanPreferencesKey("legacy_su_enabled")
         val MAESTRO_GITHUB_REPO = stringPreferencesKey("maestro_github_repo")
+        val API_CAP_OVERRIDE = intPreferencesKey("api_cap_override")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -56,7 +59,8 @@ class MaestroPreferences(private val context: Context) {
             biosScanlinesEnabled = prefs[Keys.BIOS_SCANLINES] ?: true,
             devFlagUnlocked = prefs[Keys.DEV_FLAG_UNLOCKED] ?: false,
             legacySuEnabled = prefs[Keys.LEGACY_SU_ENABLED] ?: false,
-            maestroGithubRepo = prefs[Keys.MAESTRO_GITHUB_REPO] ?: ""
+            maestroGithubRepo = prefs[Keys.MAESTRO_GITHUB_REPO] ?: "",
+            apiCapOverride = prefs[Keys.API_CAP_OVERRIDE] ?: 0
         )
     }
 
@@ -90,6 +94,10 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setMaestroGithubRepo(repoSlug: String) {
         context.maestroDataStore.edit { it[Keys.MAESTRO_GITHUB_REPO] = repoSlug }
+    }
+
+    suspend fun setApiCapOverride(cap: Int) {
+        context.maestroDataStore.edit { it[Keys.API_CAP_OVERRIDE] = cap.coerceAtLeast(0) }
     }
 
     suspend fun toggleStepCompleted(stepId: String) {

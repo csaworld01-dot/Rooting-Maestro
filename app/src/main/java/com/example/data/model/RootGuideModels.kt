@@ -244,7 +244,10 @@ enum class LifeSaverSection(val label: String) {
     DEBLOATER("Debloat"),
     PROP_TWEAKER("Props"),
     LOG_VIEWER("Logs"),
-    SU_CONFLICT_DOCTOR("SU Doctor")
+    SU_CONFLICT_DOCTOR("SU Doctor"),
+    API_COMPAT("API Cap"),
+    SYSTEM_SNAPSHOT("Snapshots"),
+    APP_AUDITOR("App Audit")
 }
 
 data class PartitionBlockEntry(
@@ -418,6 +421,9 @@ enum class BiosScreen {
     PROP_TWEAKER,
     LOG_VIEWER,
     SU_CONFLICT_DOCTOR,
+    API_COMPAT,
+    SYSTEM_SNAPSHOT,
+    APP_AUDITOR,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,

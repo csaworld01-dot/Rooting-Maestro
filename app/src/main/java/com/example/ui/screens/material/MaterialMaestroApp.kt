@@ -129,6 +129,9 @@ fun MaterialMaestroApp(
                                     LifeSaverSection.PROP_TWEAKER -> "Prop Tweaker"
                                     LifeSaverSection.LOG_VIEWER -> "Log Viewer"
                                     LifeSaverSection.SU_CONFLICT_DOCTOR -> "SU Conflict Doctor"
+                                    LifeSaverSection.API_COMPAT -> "API Compatibility"
+                                    LifeSaverSection.SYSTEM_SNAPSHOT -> "System Snapshots"
+                                    LifeSaverSection.APP_AUDITOR -> "App Auditor"
                                 }
                                 MaterialTab.GUIDE -> "Systemless Guide"
                                 MaterialTab.LAB -> "Unnecessary Features"
@@ -345,7 +348,9 @@ fun MaterialMaestroApp(
                                 onInspectBootloopStopper = viewModel::inspectBootloopStopper,
                                 onResetBootloopStopper = viewModel::resetBootloopStopperCounter,
                                 onUninstallBootloopStopper = viewModel::uninstallBootloopStopper,
-                                onOpenFastbootGuide = { viewModel.selectMaterialTab(MaterialTab.GUIDE) }
+                                onOpenFastbootGuide = { viewModel.selectMaterialTab(MaterialTab.GUIDE) },
+                                onSetApiCapOverride = viewModel::setApiCapOverride,
+                                onRevokeSuPolicy = viewModel::updateSuperuserPolicy
                             )
                             MaterialTab.GUIDE -> MaterialGuideScreen(
                                 state = state,

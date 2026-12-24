@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 import com.example.data.model.BiosScreen
 import com.example.data.model.UiDesignMode
+import com.example.data.repository.AndroidApiCompatEngine
 import com.example.ui.components.BiosAsciiProgressBar
 import com.example.ui.components.BiosDoubleDivider
 import com.example.ui.components.BiosFrameBox
@@ -391,7 +392,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.8c.1",
+            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.8",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)

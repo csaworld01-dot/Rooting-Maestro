@@ -74,6 +74,7 @@ import com.example.data.model.PartitionBackupEntry
 import com.example.data.model.PartitionBlockEntry
 import com.example.data.model.ReadinessStatus
 import com.example.data.model.RootEngine
+import com.example.data.model.SuPolicyDecision
 import com.example.ui.components.StatusChip
 import com.example.ui.components.TerminalCommandBox
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -107,6 +108,8 @@ fun MaterialFinderScreen(
     onResetBootloopStopper: () -> Unit = {},
     onUninstallBootloopStopper: () -> Unit = {},
     onOpenFastbootGuide: () -> Unit = {},
+    onSetApiCapOverride: (Int) -> Unit = {},
+    onRevokeSuPolicy: (Int, SuPolicyDecision, Boolean, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val match = state.exactMatch
@@ -308,6 +311,48 @@ fun MaterialFinderScreen(
                     )
                 }
 
+                // Feature 13: Android API Compatibility Engine
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 13 • v1.3.8 API ENGINE",
+                        title = "Android API Compatibility Engine",
+                        subtitle = "Detects Android ${state.apiCompatProfile.deviceRelease} (SDK ${state.apiCompatProfile.deviceSdk}) and caps runtime API calls (currently ${state.apiCompatProfile.activeLabel}).",
+                        pillText = "Notifications • Shell • Storage • PackageManager",
+                        icon = Icons.Filled.Tune,
+                        accent = Color(0xFF10B981),
+                        onClick = { onSelectSection(LifeSaverSection.API_COMPAT) },
+                        modifier = Modifier.testTag("lifesaver_card_api_compat")
+                    )
+                }
+
+                // Feature 14: System Snapshot & Health Diff
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 14 • v1.3.8 SNAPSHOT",
+                        title = "System Snapshot & Health Diff",
+                        subtitle = "Save JSON baselines of OS, API cap, SELinux, kernel, slot, modules & su binaries. Diff any saved snapshot against your live device.",
+                        pillText = "Save baseline • Diff vs live • Export JSON",
+                        icon = Icons.Filled.Save,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onClick = { onSelectSection(LifeSaverSection.SYSTEM_SNAPSHOT) },
+                        modifier = Modifier.testTag("lifesaver_card_snapshot")
+                    )
+                }
+
+                // Feature 15: Root App & Permission Auditor
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 15 • v1.3.8 AUDIT",
+                        title = "Root App & Permission Auditor",
+                        subtitle = "Scans user-installed apps using the active API cap for sensitive permissions, debuggable builds, sideloaded APKs & root grants.",
+                        pillText = "Risk score • Filter • One-tap revoke SU",
+                        icon = Icons.Filled.Security,
+                        accent = Color(0xFFEF4444),
+                        onClick = { onSelectSection(LifeSaverSection.APP_AUDITOR) },
+                        modifier = Modifier.testTag("lifesaver_card_app_auditor")
+                    )
+                }
+
                 // Compact live device specs summary right beneath the 2-option menu
                 if (report != null) {
                     item {
@@ -409,7 +454,10 @@ fun MaterialFinderScreen(
                             LifeSaverSection.DEBLOATER,
                             LifeSaverSection.PROP_TWEAKER,
                             LifeSaverSection.LOG_VIEWER,
-                            LifeSaverSection.SU_CONFLICT_DOCTOR
+                            LifeSaverSection.SU_CONFLICT_DOCTOR,
+                            LifeSaverSection.API_COMPAT,
+                            LifeSaverSection.SYSTEM_SNAPSHOT,
+                            LifeSaverSection.APP_AUDITOR
                         ).forEach { sec ->
                             val selected = state.lifeSaverSection == sec
                             Surface(
@@ -654,11 +702,33 @@ fun MaterialFinderScreen(
                     item {
                         MaterialLogViewerSection(state = state)
                     }
-                } else {
+                } else if (state.lifeSaverSection == LifeSaverSection.SU_CONFLICT_DOCTOR) {
                     item {
                         MaterialSuConflictDoctorSection(
                             state = state,
                             onCopyText = onCopyCommand
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.API_COMPAT) {
+                    item {
+                        MaterialApiCompatSection(
+                            state = state,
+                            onSetApiCapOverride = onSetApiCapOverride
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.SYSTEM_SNAPSHOT) {
+                    item {
+                        MaterialSystemSnapshotSection(
+                            state = state,
+                            onCopyText = onCopyCommand
+                        )
+                    }
+                } else {
+                    item {
+                        MaterialAppAuditorSection(
+                            state = state,
+                            onCopyText = onCopyCommand,
+                            onRevokeSu = onRevokeSuPolicy
                         )
                     }
                 }

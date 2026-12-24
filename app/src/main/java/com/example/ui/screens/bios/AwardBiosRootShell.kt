@@ -156,7 +156,10 @@ fun AwardBiosRootShell(
                         onOpenDebloater = { viewModel.navigateBios(BiosScreen.DEBLOATER) },
                         onOpenPropTweaker = { viewModel.navigateBios(BiosScreen.PROP_TWEAKER) },
                         onOpenLogViewer = { viewModel.navigateBios(BiosScreen.LOG_VIEWER) },
-                        onOpenSuConflictDoctor = { viewModel.navigateBios(BiosScreen.SU_CONFLICT_DOCTOR) }
+                        onOpenSuConflictDoctor = { viewModel.navigateBios(BiosScreen.SU_CONFLICT_DOCTOR) },
+                        onOpenApiCompat = { viewModel.navigateBios(BiosScreen.API_COMPAT) },
+                        onOpenSystemSnapshot = { viewModel.navigateBios(BiosScreen.SYSTEM_SNAPSHOT) },
+                        onOpenAppAuditor = { viewModel.navigateBios(BiosScreen.APP_AUDITOR) }
                     )
                     BiosScreen.FILE_FINDER -> BiosLineageFinderScreen(
                         state = state,
@@ -220,6 +223,19 @@ fun AwardBiosRootShell(
                     BiosScreen.SU_CONFLICT_DOCTOR -> BiosSuConflictDoctorScreen(
                         state = state,
                         onCopyText = viewModel::copyCommand
+                    )
+                    BiosScreen.API_COMPAT -> BiosApiCompatScreen(
+                        state = state,
+                        onSetApiCapOverride = viewModel::setApiCapOverride
+                    )
+                    BiosScreen.SYSTEM_SNAPSHOT -> BiosSystemSnapshotScreen(
+                        state = state,
+                        onCopyText = viewModel::copyCommand
+                    )
+                    BiosScreen.APP_AUDITOR -> BiosAppAuditorScreen(
+                        state = state,
+                        onCopyText = viewModel::copyCommand,
+                        onRevokeSu = viewModel::updateSuperuserPolicy
                     )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,

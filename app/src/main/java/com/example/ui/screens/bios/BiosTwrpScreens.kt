@@ -47,6 +47,9 @@ fun BiosLifeSaverMenuScreen(
     onOpenPropTweaker: () -> Unit = {},
     onOpenLogViewer: () -> Unit = {},
     onOpenSuConflictDoctor: () -> Unit = {},
+    onOpenApiCompat: () -> Unit = {},
+    onOpenSystemSnapshot: () -> Unit = {},
+    onOpenAppAuditor: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -56,7 +59,7 @@ fun BiosLifeSaverMenuScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "LIFE SAVER MENU [12 TOOLS]",
+            title = "LIFE SAVER MENU [15 TOOLS]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -255,6 +258,54 @@ fun BiosLifeSaverMenuScreen(
                 )
                 Text(
                     text = "   Scans maestro-su, Magisk, KernelSU, APatch paths, \$PATH priority & daemon health.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "13. Android API Compat Engine",
+                    rightTag = "[API ${state.apiCompatProfile.effectiveMaxApi}]",
+                    selected = false,
+                    onClick = onOpenApiCompat,
+                    labelColor = AwardBiosColors.VgaGreen,
+                    modifier = Modifier.testTag("bios_lifesaver_api_compat")
+                )
+                Text(
+                    text = "   Detects Android version/SDK and caps runtime API calls (e.g. Android 7.1.2 -> API 25).",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "14. System Snapshot & Diff",
+                    rightTag = "[JSON]",
+                    selected = false,
+                    onClick = onOpenSystemSnapshot,
+                    labelColor = AwardBiosColors.VgaCyan,
+                    modifier = Modifier.testTag("bios_lifesaver_snapshot")
+                )
+                Text(
+                    text = "   Saves JSON device/module baselines and diffs changes against live system.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "15. Root App & Perm Auditor",
+                    rightTag = "[AUDIT]",
+                    selected = false,
+                    onClick = onOpenAppAuditor,
+                    labelColor = AwardBiosColors.VgaBrightRed,
+                    modifier = Modifier.testTag("bios_lifesaver_app_auditor")
+                )
+                Text(
+                    text = "   Scans user apps for sensitive perms, debuggable/sideloaded flags & root grants.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )

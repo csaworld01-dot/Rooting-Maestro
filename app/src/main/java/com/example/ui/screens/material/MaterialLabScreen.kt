@@ -196,7 +196,7 @@ fun MaterialLabScreen(
                                 modifier = Modifier.testTag("lab_secret_badge")
                             ) {
                                 Text(
-                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.3.8c.1-LAB",
+                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.3.8-LAB",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.Bold
@@ -210,8 +210,8 @@ fun MaterialLabScreen(
                         Text(
                             text = when {
                                 state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 11 experimental test features are unlocked below."
-                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.3.8c.1-LAB to unlock."
-                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.3.8c.1-LAB badge 7 times to unlock."
+                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.3.8-LAB to unlock."
+                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.3.8-LAB badge 7 times to unlock."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

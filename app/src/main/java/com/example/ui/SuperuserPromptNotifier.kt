@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.data.repository.AndroidApiCompatEngine
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -55,7 +56,7 @@ object SuperuserPromptNotifier {
         (notifId * 10) + slot
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (AndroidApiCompatEngine.useNotificationChannels() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
             val existing = manager.getNotificationChannel(CHANNEL_ID)
@@ -75,7 +76,7 @@ object SuperuserPromptNotifier {
     }
 
     fun canPostNotifications(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (AndroidApiCompatEngine.usePostNotificationsRuntime() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -102,7 +103,7 @@ object SuperuserPromptNotifier {
 
         val notifId = notificationIdFor(reqId)
         val safeCmd = commandPreview.trim().ifBlank { "su root command" }.take(240)
-        val baseFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val baseFlags = if (AndroidApiCompatEngine.useImmutablePendingIntent() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
             PendingIntent.FLAG_UPDATE_CURRENT
@@ -154,7 +155,11 @@ object SuperuserPromptNotifier {
             .setVibrate(longArrayOf(0L, 120L, 80L, 120L))
             .setOnlyAlertOnce(onlyAlertOnce)
             .setAutoCancel(false)
-            .setTimeoutAfter(PROMPT_TIMEOUT_MS)
+            .apply {
+                if (AndroidApiCompatEngine.useNotificationTimeout()) {
+                    setTimeoutAfter(PROMPT_TIMEOUT_MS)
+                }
+            }
             .setContentIntent(contentPendingIntent)
             .setDeleteIntent(dismissIntent)
             .addAction(0, "Allow", allowForeverIntent)

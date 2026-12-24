@@ -47,6 +47,8 @@ import com.example.data.model.TwrpWebLookupResult
 import com.example.data.model.UiDesignMode
 import com.example.data.model.WebLookupState
 import com.example.data.preferences.MaestroPreferences
+import com.example.data.repository.AndroidApiCompatEngine
+import com.example.data.repository.ApiCompatProfile
 import com.example.data.repository.BootImageAnalyzer
 import com.example.data.repository.BootloopStopperConfig
 import com.example.data.repository.BootloopStopperManager
@@ -108,6 +110,7 @@ data class MaestroUiState(
     val benchResult: CpuBenchResult? = null,
     val devFlagUnlocked: Boolean = false,
     val legacySuEnabled: Boolean = false,
+    val apiCapOverride: Int = 0,
     val statusBannerText: String? = null,
     // Root Manager state
     val rootAccess: RootAccessState = RootAccessState(),
@@ -169,6 +172,9 @@ data class MaestroUiState(
     val maestroSuHealth: MaestroSuHealthReport
         get() = MaestroSuReleaseInstaller.evaluateHealth(rootAccess, maestroBundleInfo)
 
+    val apiCompatProfile: ApiCompatProfile
+        get() = AndroidApiCompatEngine.inspectProfile(capOverride = apiCapOverride)
+
     val filteredModules: List<InstalledModule>
         get() = com.example.data.repository.RootShellManager.filterModules(
             installedModules,
@@ -228,8 +234,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         biosScanlinesEnabled = stored.biosScanlinesEnabled,
                         devFlagUnlocked = stored.devFlagUnlocked,
                         legacySuEnabled = stored.legacySuEnabled,
-                        maestroGithubRepo = stored.maestroGithubRepo
-                    )
+                        maestroGithubRepo = stored.maestroGithubRepo,
+                        apiCapOverride = stored.apiCapOverride
+                    ).also {
+                        AndroidApiCompatEngine.setRuntimeCapOverride(stored.apiCapOverride)
+                    }
                 }
             }
         }
@@ -274,6 +283,22 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         if (_uiState.value.rootAccess.status != RootStatusLevel.UNKNOWN) {
             checkRootAccess()
+        }
+    }
+
+    fun setApiCapOverride(cap: Int) {
+        val safeCap = cap.coerceAtLeast(0)
+        AndroidApiCompatEngine.setRuntimeCapOverride(safeCap)
+        _uiState.update { it.copy(apiCapOverride = safeCap) }
+        viewModelScope.launch {
+            preferences.setApiCapOverride(safeCap)
+            val eff = AndroidApiCompatEngine.currentEffectiveApi()
+            val label = if (safeCap == 0) {
+                "API mode set to Auto (max API $eff for this device)"
+            } else {
+                "API cap set — Rooting Maestro now uses max API $eff"
+            }
+            _events.emit(MaestroUiEvent.ShowMessage(label))
         }
     }
 
@@ -398,7 +423,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             LifeSaverSection.DEBLOATER,
             LifeSaverSection.PROP_TWEAKER,
             LifeSaverSection.LOG_VIEWER,
-            LifeSaverSection.SU_CONFLICT_DOCTOR -> Unit
+            LifeSaverSection.SU_CONFLICT_DOCTOR,
+            LifeSaverSection.API_COMPAT,
+            LifeSaverSection.SYSTEM_SNAPSHOT,
+            LifeSaverSection.APP_AUDITOR -> Unit
             LifeSaverSection.BOOTLOOP_STOPPER -> {
                 if (_uiState.value.rootAccess.status == RootStatusLevel.GRANTED) {
                     inspectBootloopStopper()
@@ -688,7 +716,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             BiosScreen.DEBLOATER,
             BiosScreen.PROP_TWEAKER,
             BiosScreen.LOG_VIEWER,
-            BiosScreen.SU_CONFLICT_DOCTOR -> {
+            BiosScreen.SU_CONFLICT_DOCTOR,
+            BiosScreen.API_COMPAT,
+            BiosScreen.SYSTEM_SNAPSHOT,
+            BiosScreen.APP_AUDITOR -> {
                 _uiState.update { it.copy(activeBiosScreen = BiosScreen.LIFE_SAVER_MENU) }
                 true
             }
