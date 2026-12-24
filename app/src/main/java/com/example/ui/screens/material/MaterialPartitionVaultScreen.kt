@@ -222,6 +222,23 @@ fun MaterialPartitionVaultSection(
                             Text("Scan")
                         }
                     }
+                    vault.dumpingPartition?.let { activeName ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Running dd on $activeName -> ${PartitionVaultManager.BACKUP_DIR}/ (verifying byte size & SHA-256)...",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            androidx.compose.material3.LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
                 }
 
                 vault.lastStatusMessage?.let { msg ->

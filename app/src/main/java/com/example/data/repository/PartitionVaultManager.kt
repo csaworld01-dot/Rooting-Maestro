@@ -22,19 +22,22 @@ data class PartitionDumpResult(
     val sizeBytes: Long,
     val sourceSha256: String,
     val backupSha256: String,
-    val verified: Boolean
+    val verified: Boolean,
+    val sizeVerified: Boolean = true
 )
 
 /**
  * Real root-backed Stock Partition Dumper & Vault.
  * Reads active boot/init_boot, vbmeta, dtbo, vendor_boot, and recovery partitions from
  * /dev/block/by-name/ (with Android 7.x bootdevice/platform fallbacks), dumps raw .img files
- * into /sdcard/MaestroBackups/, and verifies integrity by comparing live block SHA-256 against
- * the saved image SHA-256. Never fakes partitions or hashes.
+ * into /sdcard/RootingMaestro/backups/ (also scanning legacy /sdcard/MaestroBackups/),
+ * and verifies integrity via exact byte-size match plus live block SHA-256 comparison.
+ * Never fakes partitions or hashes.
  */
 object PartitionVaultManager {
 
-    const val BACKUP_DIR = "/sdcard/MaestroBackups"
+    const val BACKUP_DIR = "/sdcard/RootingMaestro/backups"
+    const val LEGACY_BACKUP_DIR = "/sdcard/MaestroBackups"
 
     private val SAFE_NAME_REGEX = Regex("^[A-Za-z0-9_-]+$")
     private val SAFE_FILE_REGEX = Regex("^[A-Za-z0-9._-]+\\.img$")
@@ -50,6 +53,20 @@ object PartitionVaultManager {
         "dtbo",
         "recovery"
     )
+
+    internal fun isSizeVerified(expectedBlockSize: Long, dumpedSize: Long): Boolean {
+        if (dumpedSize <= 0L) return false
+        return expectedBlockSize <= 0L || dumpedSize == expectedBlockSize
+    }
+
+    internal fun resolveSafeBackupPath(backup: PartitionBackupEntry): String? {
+        if (!SAFE_FILE_REGEX.matches(backup.fileName)) return null
+        val allowedPrefixes = listOf("$BACKUP_DIR/", "$LEGACY_BACKUP_DIR/")
+        if (allowedPrefixes.any { backup.filePath == "$it${backup.fileName}" }) {
+            return backup.filePath
+        }
+        return "$BACKUP_DIR/${backup.fileName}"
+    }
 
     suspend fun scanVault(suPath: String): Result<PartitionVaultScanResult> = withContext(Dispatchers.IO) {
         val script = """
@@ -74,16 +91,19 @@ object PartitionVaultManager {
               done
             fi
             mkdir -p "$BACKUP_DIR" 2>/dev/null || true
-            for F in "$BACKUP_DIR"/*.img; do
-              [ -f "${'$'}F" ] || continue
-              BASE="${'$'}(basename "${'$'}F")"
-              SZ="${'$'}(wc -c < "${'$'}F" 2>/dev/null | tr -d ' ' || echo 0)"
-              MT="${'$'}(stat -c %Y "${'$'}F" 2>/dev/null || echo 0)"
-              HASH=""
-              if [ -f "${'$'}F.sha256" ]; then
-                HASH="${'$'}(head -n 1 "${'$'}F.sha256" 2>/dev/null | cut -d' ' -f1 | tr -cd '0-9a-fA-F')"
-              fi
-              echo "BAK|${'$'}BASE|${'$'}F|${'$'}SZ|${'$'}HASH|${'$'}MT"
+            for BDIR in "$BACKUP_DIR" "$LEGACY_BACKUP_DIR"; do
+              [ -d "${'$'}BDIR" ] || continue
+              for F in "${'$'}BDIR"/*.img; do
+                [ -f "${'$'}F" ] || continue
+                BASE="${'$'}(basename "${'$'}F")"
+                SZ="${'$'}(wc -c < "${'$'}F" 2>/dev/null | tr -d ' ' || echo 0)"
+                MT="${'$'}(stat -c %Y "${'$'}F" 2>/dev/null || echo 0)"
+                HASH=""
+                if [ -f "${'$'}F.sha256" ]; then
+                  HASH="${'$'}(head -n 1 "${'$'}F.sha256" 2>/dev/null | cut -d' ' -f1 | tr -cd '0-9a-fA-F')"
+                fi
+                echo "BAK|${'$'}BASE|${'$'}F|${'$'}SZ|${'$'}HASH|${'$'}MT"
+              done
             done
         """.trimIndent()
 
@@ -113,7 +133,7 @@ object PartitionVaultManager {
                         val isActive = slot.isNotBlank() && name.endsWith(slot)
                         val isSlotless = !name.endsWith("_a") && !name.endsWith("_b")
                         val baseName = name.removeSuffix("_a").removeSuffix("_b")
-                        val isCoreTarget = baseName in setOf("boot", "init_boot", "vbmeta", "dtbo")
+                        val isCoreTarget = baseName in setOf("boot", "init_boot", "recovery", "dtbo", "vbmeta")
                         val isRecommended = isCoreTarget && (isActive || (slot.isBlank() && isSlotless))
                         partitions.add(
                             PartitionBlockEntry(
@@ -232,6 +252,7 @@ object PartitionVaultManager {
             }
         }
         val verified = srcSha.length == 64 && srcSha == bakSha
+        val sizeVerified = isSizeVerified(entry.sizeBytes, outSize)
         Result.success(
             PartitionDumpResult(
                 entry = entry,
@@ -240,7 +261,8 @@ object PartitionVaultManager {
                 sizeBytes = outSize,
                 sourceSha256 = srcSha,
                 backupSha256 = bakSha,
-                verified = verified
+                verified = verified,
+                sizeVerified = sizeVerified
             )
         )
     }
@@ -249,10 +271,8 @@ object PartitionVaultManager {
         suPath: String,
         backup: PartitionBackupEntry
     ): Result<Pair<Boolean, String>> = withContext(Dispatchers.IO) {
-        if (!SAFE_FILE_REGEX.matches(backup.fileName)) {
-            return@withContext Result.failure(IllegalArgumentException("Invalid backup filename"))
-        }
-        val target = "$BACKUP_DIR/${backup.fileName}"
+        val target = resolveSafeBackupPath(backup)
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid backup filename"))
         val script = """
             if [ ! -f "$target" ]; then
               echo "MISSING"
@@ -308,10 +328,8 @@ object PartitionVaultManager {
         suPath: String,
         backup: PartitionBackupEntry
     ): Result<String> = withContext(Dispatchers.IO) {
-        if (!SAFE_FILE_REGEX.matches(backup.fileName)) {
-            return@withContext Result.failure(IllegalArgumentException("Invalid backup filename"))
-        }
-        val target = "$BACKUP_DIR/${backup.fileName}"
+        val target = resolveSafeBackupPath(backup)
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid backup filename"))
         val res = runSu(suPath, "rm -f '$target' '$target.sha256'", timeoutSec = 10L)
         if (res.exitCode == 0) {
             Result.success("Deleted ${backup.fileName}")

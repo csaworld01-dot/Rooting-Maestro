@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -100,6 +102,11 @@ fun MaterialFinderScreen(
     onDumpRecommended: () -> Unit,
     onVerifyBackup: (PartitionBackupEntry) -> Unit,
     onDeleteBackup: (PartitionBackupEntry) -> Unit,
+    onInstallBootloopStopper: (com.example.data.repository.BootloopStopperConfig) -> Unit = {},
+    onInspectBootloopStopper: () -> Unit = {},
+    onResetBootloopStopper: () -> Unit = {},
+    onUninstallBootloopStopper: () -> Unit = {},
+    onOpenFastbootGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val match = state.exactMatch
@@ -180,8 +187,8 @@ fun MaterialFinderScreen(
                     LifeSaverMenuCard(
                         badge = "FEATURE 4 • PARTITION VAULT (ROOT)",
                         title = "Stock Partition Dumper & Vault",
-                        subtitle = "Dumps active boot/init_boot, vbmeta, and dtbo directly from /dev/block/by-name/ to /sdcard/MaestroBackups/ with automatic live SHA-256 verification & restore commands.",
-                        pillText = "/dev/block/by-name → /sdcard/MaestroBackups",
+                        subtitle = "Dumps active boot/init_boot, recovery, vbmeta & dtbo from /dev/block/by-name/ to /sdcard/RootingMaestro/backups/ with size & SHA-256 verification.",
+                        pillText = "/dev/block/by-name → /sdcard/RootingMaestro/backups",
                         icon = Icons.Filled.Save,
                         accent = Color(0xFF10B981),
                         onClick = { onSelectSection(LifeSaverSection.PARTITION_VAULT) },
@@ -214,6 +221,90 @@ fun MaterialFinderScreen(
                         accent = Color(0xFFF97316),
                         onClick = { onSelectSection(LifeSaverSection.EMERGENCY_KIT) },
                         modifier = Modifier.testTag("lifesaver_card_safemode")
+                    )
+                }
+
+                // Feature 7: 3-Stage Custom Bootloop Stopper (4 / 8 / 12 -> FASTBOOT)
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 7 • BOOTLOOP STOPPER (4/8/12)",
+                        title = "3-Stage Bootloop Stopper",
+                        subtitle = "4 loops disable all modules, 4 more disable all modifications, and 4 more auto-reboot into FASTBOOT mode. Includes healthy-boot reset hook & simulation test.",
+                        pillText = "post-fs-data.d • service.d • auto FASTBOOT",
+                        icon = Icons.Filled.Security,
+                        accent = Color(0xFFEF4444),
+                        onClick = { onSelectSection(LifeSaverSection.BOOTLOOP_STOPPER) },
+                        modifier = Modifier.testTag("lifesaver_card_stopper")
+                    )
+                }
+
+                // Feature 8: Live Kernel & SELinux Inspector
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 8 • KERNEL & SELINUX",
+                        title = "Live Kernel & SELinux Inspector",
+                        subtitle = "Shows live SELinux status, uname -a, AVB/dm-verity state, key ro.build props, and a root toggle for temporary setenforce 0 / 1.",
+                        pillText = "getenforce • uname -a • setenforce 0/1",
+                        icon = Icons.Filled.Memory,
+                        accent = Color(0xFF14B8A6),
+                        onClick = { onSelectSection(LifeSaverSection.KERNEL_INSPECTOR) },
+                        modifier = Modifier.testTag("lifesaver_card_kernel")
+                    )
+                }
+
+                // Feature 9: Rooted Debloater & Frozen App Manager
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 9 • DEBLOATER (ROOT)",
+                        title = "Rooted Debloater & Frozen Manager",
+                        subtitle = "Browse system & OEM bloatware packages, freeze (pm disable-user) or uninstall for user 0, and restore anytime from the Frozen / Removed tab.",
+                        pillText = "pm disable-user • uninstall • install-existing",
+                        icon = Icons.Filled.BuildCircle,
+                        accent = Color(0xFF8B5CF6),
+                        onClick = { onSelectSection(LifeSaverSection.DEBLOATER) },
+                        modifier = Modifier.testTag("lifesaver_card_debloater")
+                    )
+                }
+
+                // Feature 10: System Prop & build.prop Tweaker
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 10 • PROPS (AUTO-BACKUP)",
+                        title = "System Prop & build.prop Tweaker",
+                        subtitle = "Search live getprop entries and safely override props systemlessly via resetprop/service.d with automatic backup saved before every edit.",
+                        pillText = "getprop • resetprop • auto-backup .bak",
+                        icon = Icons.Filled.Tune,
+                        accent = Color(0xFF06B6D4),
+                        onClick = { onSelectSection(LifeSaverSection.PROP_TWEAKER) },
+                        modifier = Modifier.testTag("lifesaver_card_props")
+                    )
+                }
+
+                // Feature 11: Live logcat & dmesg Kernel Log Viewer
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 11 • LOGS (LIVE)",
+                        title = "Live logcat & dmesg Viewer",
+                        subtitle = "Real-time terminal log viewer with All, Errors Only, and Maestro/Root filters, Pause/Resume, Clear, and .txt export.",
+                        pillText = "logcat • dmesg → /sdcard/RootingMaestro/logs",
+                        icon = Icons.Filled.Terminal,
+                        accent = Color(0xFF22C55E),
+                        onClick = { onSelectSection(LifeSaverSection.LOG_VIEWER) },
+                        modifier = Modifier.testTag("lifesaver_card_logs")
+                    )
+                }
+
+                // Feature 12: Root & su Binary Conflict Doctor
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 12 • SU DOCTOR",
+                        title = "Root & su Binary Conflict Doctor",
+                        subtitle = "Scans /system/bin, /system/xbin, /sbin, /su/bin, /data/adb/* for maestro-su, Magisk, KernelSU, and APatch binaries, \$PATH priority, and daemon health.",
+                        pillText = "PATH priority • permissions • daemon check",
+                        icon = Icons.Filled.VerifiedUser,
+                        accent = Color(0xFFF59E0B),
+                        onClick = { onSelectSection(LifeSaverSection.SU_CONFLICT_DOCTOR) },
+                        modifier = Modifier.testTag("lifesaver_card_su_doctor")
                     )
                 }
 
@@ -312,7 +403,13 @@ fun MaterialFinderScreen(
                             LifeSaverSection.RESCUE_KIT,
                             LifeSaverSection.PARTITION_VAULT,
                             LifeSaverSection.PRE_FLASH_HEALTH,
-                            LifeSaverSection.EMERGENCY_KIT
+                            LifeSaverSection.EMERGENCY_KIT,
+                            LifeSaverSection.BOOTLOOP_STOPPER,
+                            LifeSaverSection.KERNEL_INSPECTOR,
+                            LifeSaverSection.DEBLOATER,
+                            LifeSaverSection.PROP_TWEAKER,
+                            LifeSaverSection.LOG_VIEWER,
+                            LifeSaverSection.SU_CONFLICT_DOCTOR
                         ).forEach { sec ->
                             val selected = state.lifeSaverSection == sec
                             Surface(
@@ -508,13 +605,60 @@ fun MaterialFinderScreen(
                             onCopyCommand = onCopyCommand
                         )
                     }
-                } else {
+                } else if (state.lifeSaverSection == LifeSaverSection.EMERGENCY_KIT) {
                     // Feature 6: Emergency Safe-Mode & Rescue Script Kit
                     item {
                         MaterialEmergencyKitSection(
                             report = report,
                             activeSlotSuffix = state.partitionVaultState.activeSlot,
                             onCopyCommand = onCopyCommand
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.BOOTLOOP_STOPPER) {
+                    // Feature 7: 3-Stage Custom Bootloop Stopper
+                    item {
+                        MaterialBootloopStopperSection(
+                            state = state,
+                            onInstallHooks = onInstallBootloopStopper,
+                            onInspectStatus = onInspectBootloopStopper,
+                            onResetCounter = onResetBootloopStopper,
+                            onUninstallHooks = onUninstallBootloopStopper,
+                            onOpenFastbootGuide = onOpenFastbootGuide,
+                            onCopyCommand = onCopyCommand
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.KERNEL_INSPECTOR) {
+                    item {
+                        MaterialKernelInspectorSection(
+                            state = state,
+                            onCheckRoot = onCheckRoot,
+                            onCopyText = onCopyCommand
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.DEBLOATER) {
+                    item {
+                        MaterialDebloaterSection(
+                            state = state,
+                            onCheckRoot = onCheckRoot
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.PROP_TWEAKER) {
+                    item {
+                        MaterialPropTweakerSection(
+                            state = state,
+                            onCheckRoot = onCheckRoot,
+                            onCopyText = onCopyCommand
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.LOG_VIEWER) {
+                    item {
+                        MaterialLogViewerSection(state = state)
+                    }
+                } else {
+                    item {
+                        MaterialSuConflictDoctorSection(
+                            state = state,
+                            onCopyText = onCopyCommand
                         )
                     }
                 }

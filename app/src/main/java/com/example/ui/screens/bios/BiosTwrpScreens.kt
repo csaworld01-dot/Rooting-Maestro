@@ -41,6 +41,12 @@ fun BiosLifeSaverMenuScreen(
     onOpenPartitionVault: () -> Unit,
     onOpenPreFlashHealth: () -> Unit = {},
     onOpenEmergencyKit: () -> Unit = {},
+    onOpenBootloopStopper: () -> Unit = {},
+    onOpenKernelInspector: () -> Unit = {},
+    onOpenDebloater: () -> Unit = {},
+    onOpenPropTweaker: () -> Unit = {},
+    onOpenLogViewer: () -> Unit = {},
+    onOpenSuConflictDoctor: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -50,7 +56,7 @@ fun BiosLifeSaverMenuScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "LIFE SAVER MENU [6 TOOLS]",
+            title = "LIFE SAVER MENU [12 TOOLS]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -120,7 +126,7 @@ fun BiosLifeSaverMenuScreen(
                     modifier = Modifier.testTag("bios_lifesaver_vault")
                 )
                 Text(
-                    text = "   Dumps active boot/init_boot, vbmeta & dtbo from /dev/block/by-name/ to /sdcard/MaestroBackups/ with SHA-256.",
+                    text = "   Dumps boot/init_boot, recovery, vbmeta & dtbo to /sdcard/RootingMaestro/backups/ with size & SHA-256 check.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )
@@ -153,6 +159,102 @@ fun BiosLifeSaverMenuScreen(
                 )
                 Text(
                     text = "   Generates ADB/Fastboot recovery commands, module-disable .sh script & OEM hardware key combos.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "7. Bootloop Stopper",
+                    rightTag = "[4/8/12]",
+                    selected = false,
+                    onClick = onOpenBootloopStopper,
+                    labelColor = AwardBiosColors.VgaBrightRed,
+                    modifier = Modifier.testTag("bios_lifesaver_stopper")
+                )
+                Text(
+                    text = "   4 loops -> disable modules | 8 -> disable all mods | 12 -> auto-reboot to FASTBOOT mode.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "8. Kernel & SELinux Health",
+                    rightTag = "[SETENF]",
+                    selected = false,
+                    onClick = onOpenKernelInspector,
+                    labelColor = AwardBiosColors.VgaGreen,
+                    modifier = Modifier.testTag("bios_lifesaver_kernel")
+                )
+                Text(
+                    text = "   Live SELinux mode, uname -a, AVB/dm-verity, ro.build props & temporary setenforce 0/1 toggle.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "9. Rooted Debloater / Freeze",
+                    rightTag = "[PM]",
+                    selected = false,
+                    onClick = onOpenDebloater,
+                    labelColor = AwardBiosColors.VgaCyan,
+                    modifier = Modifier.testTag("bios_lifesaver_debloater")
+                )
+                Text(
+                    text = "   Freeze or uninstall OEM bloatware for user 0, plus Frozen/Removed restore tab.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "10. System Prop Tweaker",
+                    rightTag = "[BAK]",
+                    selected = false,
+                    onClick = onOpenPropTweaker,
+                    labelColor = AwardBiosColors.VgaYellow,
+                    modifier = Modifier.testTag("bios_lifesaver_props")
+                )
+                Text(
+                    text = "   Search getprop & override via resetprop/service.d with mandatory auto-backup.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "11. Live logcat & dmesg",
+                    rightTag = "[LOGS]",
+                    selected = false,
+                    onClick = onOpenLogViewer,
+                    labelColor = AwardBiosColors.VgaGreen,
+                    modifier = Modifier.testTag("bios_lifesaver_logs")
+                )
+                Text(
+                    text = "   Real-time kernel/Android logs with All/Errors/Root filters, Pause, Clear & .txt export.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "12. SU Binary Conflict Doctor",
+                    rightTag = "[DIAG]",
+                    selected = false,
+                    onClick = onOpenSuConflictDoctor,
+                    labelColor = AwardBiosColors.VgaYellow,
+                    modifier = Modifier.testTag("bios_lifesaver_su_doctor")
+                )
+                Text(
+                    text = "   Scans maestro-su, Magisk, KernelSU, APatch paths, \$PATH priority & daemon health.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )

@@ -193,7 +193,108 @@ object GuideContentRepository {
                 GuideCommand("Reboot to Safe Mode if needed", "adb shell su -c \"magisk --remove-modules\"", "Emergency module cleanup when troubleshooting boot issues.")
             )
         )
-    )
+    ) + fastbootGuideSteps(modelName = "your device", targetPartition = "init_boot.img")
+
+    fun fastbootGuideSteps(
+        modelName: String,
+        targetPartition: String,
+        oemHint: String = "Power + Volume Down"
+    ): List<GuideStep> {
+        val partName = targetPartition.removeSuffix(".img").ifBlank { "boot" }
+        val stockName = if (targetPartition.endsWith(".img")) targetPartition else "$targetPartition.img"
+        return listOf(
+            GuideStep(
+                id = "step_fb_enter",
+                stepNumber = 9,
+                biosMenuCode = "09. FB_ENTER",
+                title = "Enter FASTBOOT Mode Safely",
+                shortTitle = "Enter Fastboot",
+                phase = RootPhase.FASTBOOT,
+                risk = RiskLevel.LOW,
+                estimatedMinutes = 2,
+                summary = "How to enter bootloader / FASTBOOT mode on $modelName from Android, ADB, or after a 12-bootloop Bootloop Stopper trigger.",
+                details = listOf(
+                    "Automatic trigger: If the Maestro Bootloop Stopper reaches Stage 3 (12 failed boots by default), $modelName automatically reboots into FASTBOOT mode.",
+                    "Hardware button combo: Power off completely (hold Power ~10–15s), then hold $oemHint until the FASTBOOT / Bootloader logo appears.",
+                    "Via ADB (when booted or in recovery sideload): Run 'adb reboot bootloader'.",
+                    "Connect directly to a PC motherboard USB port using a data-capable cable — avoid USB hubs."
+                ),
+                tip = "Note: Samsung devices use Download Mode (Odin/Heimdall) instead of standard Android fastboot.",
+                commands = listOf(
+                    GuideCommand("Reboot into Fastboot (ADB)", "adb reboot bootloader", "Standard bootloader entry command."),
+                    GuideCommand("Verify Fastboot link", "fastboot devices", "Must output your serial number followed by 'fastboot'.")
+                )
+            ),
+            GuideStep(
+                id = "step_fb_diagnose",
+                stepNumber = 10,
+                biosMenuCode = "10. FB_DIAG",
+                title = "Read Live Fastboot Variables & Lock State",
+                shortTitle = "Fastboot Diag",
+                phase = RootPhase.FASTBOOT,
+                risk = RiskLevel.LOW,
+                estimatedMinutes = 2,
+                summary = "Inspect bootloader lock status, active A/B slot, product codename, and fastbootd vs bootloader mode before flashing anything.",
+                details = listOf(
+                    "Check 'product' to confirm your downloaded firmware matches $modelName exactly.",
+                    "Check 'current-slot' (a or b) on seamless-update devices so you recover the correct slot.",
+                    "Check 'unlocked' — must be 'yes' before flashing custom or modified images.",
+                    "Remember: standard bootloader flashes boot/init_boot/vbmeta; dynamic super partitions (system/vendor/product) require 'fastboot reboot fastboot' (fastbootd)."
+                ),
+                commands = listOf(
+                    GuideCommand("Read active slot", "fastboot getvar current-slot", "Returns 'a' or 'b' on A/B devices."),
+                    GuideCommand("Read product codename", "fastboot getvar product", "Must match your factory firmware archive."),
+                    GuideCommand("Read bootloader & slot info", "fastboot getvar unlocked", "Confirm 'unlocked: yes' before flashing.")
+                )
+            ),
+            GuideStep(
+                id = "step_fb_recover",
+                stepNumber = 11,
+                biosMenuCode = "11. FB_RECOVER",
+                title = "Unbrick & Restore Stock Image in Fastboot",
+                shortTitle = "Fastboot Rescue",
+                phase = RootPhase.FASTBOOT,
+                risk = RiskLevel.HIGH,
+                estimatedMinutes = 5,
+                summary = "Recover from a Stage 3 Bootloop Stopper trip by flashing your clean, backed-up stock '$stockName' (from Partition Vault or factory firmware).",
+                details = listOf(
+                    "First, try booting clean stock temporarily if supported ('fastboot boot stock_$stockName') to confirm the OS starts without wiping userdata.",
+                    "Flash the untouched matching stock partition image: 'fastboot flash $partName $stockName'.",
+                    "Never flash a boot/init_boot image from a different build version or security patch level.",
+                    "After restoring stock and rebooting cleanly, reset the Bootloop Stopper counter to 0 inside Rooting Maestro → Life Saver."
+                ),
+                warning = "NEVER run 'fastboot flashing lock' while custom/patched images or unsigned recoveries are installed — it can hard-brick the device.",
+                commands = listOf(
+                    GuideCommand("Temporary test-boot stock image", "fastboot boot $stockName", "Tests stock image in RAM without overwriting flash (if supported)."),
+                    GuideCommand("Flash stock $partName partition", "fastboot flash $partName $stockName", "Restores untouched stock kernel/ramdisk."),
+                    GuideCommand("Reboot back to Android", "fastboot reboot", "Exits fastboot mode after restoring stock.")
+                )
+            ),
+            GuideStep(
+                id = "step_fb_slots",
+                stepNumber = 12,
+                biosMenuCode = "12. FB_SLOTS",
+                title = "Switch A/B Slots & Enter Fastbootd",
+                shortTitle = "Slots & Fastbootd",
+                phase = RootPhase.FASTBOOT,
+                risk = RiskLevel.MODERATE,
+                estimatedMinutes = 3,
+                summary = "If one slot refuses to boot after an OTA or bad flash, switch to the inactive healthy slot — or jump into userspace fastbootd for dynamic partitions.",
+                details = listOf(
+                    "On A/B devices, the opposite slot often still holds your last working firmware after a failed update.",
+                    "Use 'fastboot set_active a' or 'fastboot set_active b' to flip the active boot slot, then 'fastboot reboot'.",
+                    "If you need to inspect or re-flash logical partitions inside super (system, product, vendor), switch to fastbootd with 'fastboot reboot fastboot'.",
+                    "Once rescued, avoid leaving a bad module enabled — open Rooting Maestro → Root → Modules → Disable All."
+                ),
+                commands = listOf(
+                    GuideCommand("Switch to slot A", "fastboot set_active a", "Boots slot A on next restart."),
+                    GuideCommand("Switch to slot B", "fastboot set_active b", "Boots slot B on next restart."),
+                    GuideCommand("Enter userspace fastbootd", "fastboot reboot fastboot", "Needed for logical dynamic partitions inside super."),
+                    GuideCommand("Reboot to Recovery from Fastboot", "fastboot reboot recovery", "Jumps to stock or custom recovery for ADB sideload.")
+                )
+            )
+        )
+    }
 
     val commandSnippets: List<CommandSnippet> = listOf(
         CommandSnippet(

@@ -757,7 +757,7 @@ fun BiosModuleStoreScreen(
 }
 
 @Composable
-private fun BiosActionBar(
+internal fun BiosActionBar(
     label: String,
     highlight: Boolean,
     onClick: () -> Unit,

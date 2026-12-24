@@ -123,6 +123,12 @@ fun MaterialMaestroApp(
                                     LifeSaverSection.PARTITION_VAULT -> "Partition Vault"
                                     LifeSaverSection.PRE_FLASH_HEALTH -> "Pre-Flash Health"
                                     LifeSaverSection.EMERGENCY_KIT -> "Safe-Mode Kit"
+                                    LifeSaverSection.BOOTLOOP_STOPPER -> "Bootloop Stopper"
+                                    LifeSaverSection.KERNEL_INSPECTOR -> "Kernel & SELinux"
+                                    LifeSaverSection.DEBLOATER -> "Root Debloater"
+                                    LifeSaverSection.PROP_TWEAKER -> "Prop Tweaker"
+                                    LifeSaverSection.LOG_VIEWER -> "Log Viewer"
+                                    LifeSaverSection.SU_CONFLICT_DOCTOR -> "SU Conflict Doctor"
                                 }
                                 MaterialTab.GUIDE -> "Systemless Guide"
                                 MaterialTab.LAB -> "Unnecessary Features"
@@ -332,7 +338,12 @@ fun MaterialMaestroApp(
                                 onDumpPartition = viewModel::dumpSinglePartition,
                                 onDumpRecommended = viewModel::dumpRecommendedPartitions,
                                 onVerifyBackup = viewModel::verifyVaultBackup,
-                                onDeleteBackup = viewModel::deleteVaultBackup
+                                onDeleteBackup = viewModel::deleteVaultBackup,
+                                onInstallBootloopStopper = viewModel::installBootloopStopper,
+                                onInspectBootloopStopper = viewModel::inspectBootloopStopper,
+                                onResetBootloopStopper = viewModel::resetBootloopStopperCounter,
+                                onUninstallBootloopStopper = viewModel::uninstallBootloopStopper,
+                                onOpenFastbootGuide = { viewModel.selectMaterialTab(MaterialTab.GUIDE) }
                             )
                             MaterialTab.GUIDE -> MaterialGuideScreen(
                                 state = state,

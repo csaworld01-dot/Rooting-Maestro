@@ -40,7 +40,8 @@ enum class RootPhase(val label: String, val biosCode: String) {
     PREP("Preparation", "PHASE 1: PREP"),
     UNLOCK("Bootloader", "PHASE 2: UNLK"),
     PATCH("Patch & Flash", "PHASE 3: FLSH"),
-    POST("Post-Root", "PHASE 4: POST")
+    POST("Post-Root", "PHASE 4: POST"),
+    FASTBOOT("Fastboot", "PHASE 5: FBT")
 }
 
 data class GuideCommand(
@@ -237,7 +238,13 @@ enum class LifeSaverSection(val label: String) {
     RESCUE_KIT("Rescue"),
     PARTITION_VAULT("Vault"),
     PRE_FLASH_HEALTH("Health"),
-    EMERGENCY_KIT("SafeMode")
+    EMERGENCY_KIT("SafeMode"),
+    BOOTLOOP_STOPPER("Stopper"),
+    KERNEL_INSPECTOR("SELinux"),
+    DEBLOATER("Debloat"),
+    PROP_TWEAKER("Props"),
+    LOG_VIEWER("Logs"),
+    SU_CONFLICT_DOCTOR("SU Doctor")
 }
 
 data class PartitionBlockEntry(
@@ -405,6 +412,12 @@ enum class BiosScreen {
     PARTITION_VAULT,
     PRE_FLASH_HEALTH,
     EMERGENCY_KIT,
+    BOOTLOOP_STOPPER,
+    KERNEL_INSPECTOR,
+    DEBLOATER,
+    PROP_TWEAKER,
+    LOG_VIEWER,
+    SU_CONFLICT_DOCTOR,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,

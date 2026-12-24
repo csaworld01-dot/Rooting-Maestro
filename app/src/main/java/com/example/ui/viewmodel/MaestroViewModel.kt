@@ -47,6 +47,9 @@ import com.example.data.model.UiDesignMode
 import com.example.data.model.WebLookupState
 import com.example.data.preferences.MaestroPreferences
 import com.example.data.repository.BootImageAnalyzer
+import com.example.data.repository.BootloopStopperConfig
+import com.example.data.repository.BootloopStopperManager
+import com.example.data.repository.BootloopStopperStatus
 import com.example.data.repository.DeviceAwareGuideEngine
 import com.example.data.repository.DeviceInfoProvider
 import com.example.data.repository.ExactFileMatcher
@@ -132,7 +135,10 @@ data class MaestroUiState(
     val moduleStoreSearchQuery: String = "",
     val moduleStoreState: ModuleStoreLoadState = ModuleStoreLoadState.Idle,
     // Life Saver Feature 4: Stock Partition Dumper & Vault
-    val partitionVaultState: PartitionVaultState = PartitionVaultState()
+    val partitionVaultState: PartitionVaultState = PartitionVaultState(),
+    // Life Saver Feature 7: 3-Stage Bootloop Stopper
+    val bootloopStopperStatus: BootloopStopperStatus = BootloopStopperStatus(),
+    val bootloopStopperBusy: Boolean = false
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -374,7 +380,86 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             LifeSaverSection.MENU,
             LifeSaverSection.RESCUE_KIT,
             LifeSaverSection.PRE_FLASH_HEALTH,
-            LifeSaverSection.EMERGENCY_KIT -> Unit
+            LifeSaverSection.EMERGENCY_KIT,
+            LifeSaverSection.KERNEL_INSPECTOR,
+            LifeSaverSection.DEBLOATER,
+            LifeSaverSection.PROP_TWEAKER,
+            LifeSaverSection.LOG_VIEWER,
+            LifeSaverSection.SU_CONFLICT_DOCTOR -> Unit
+            LifeSaverSection.BOOTLOOP_STOPPER -> {
+                if (_uiState.value.rootAccess.status == RootStatusLevel.GRANTED) {
+                    inspectBootloopStopper()
+                }
+            }
+        }
+    }
+
+    fun inspectBootloopStopper() {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED || _uiState.value.bootloopStopperBusy) return
+        _uiState.update { it.copy(bootloopStopperBusy = true) }
+        viewModelScope.launch {
+            val res = BootloopStopperManager.inspectStatus(su)
+            _uiState.update { it.copy(bootloopStopperBusy = false) }
+            res.fold(
+                onSuccess = { st -> _uiState.update { it.copy(bootloopStopperStatus = st) } },
+                onFailure = { err -> _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Bootloop Stopper check failed")) }
+            )
+        }
+    }
+
+    fun installBootloopStopper(config: BootloopStopperConfig) {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED || _uiState.value.bootloopStopperBusy) return
+        _uiState.update { it.copy(bootloopStopperBusy = true) }
+        viewModelScope.launch {
+            val res = BootloopStopperManager.installHooks(su, config)
+            _uiState.update { it.copy(bootloopStopperBusy = false) }
+            res.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    inspectBootloopStopper()
+                },
+                onFailure = { err -> _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Install failed")) }
+            )
+        }
+    }
+
+    fun resetBootloopStopperCounter() {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED || _uiState.value.bootloopStopperBusy) return
+        _uiState.update { it.copy(bootloopStopperBusy = true) }
+        viewModelScope.launch {
+            val res = BootloopStopperManager.resetCounter(su)
+            _uiState.update { it.copy(bootloopStopperBusy = false) }
+            res.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    inspectBootloopStopper()
+                },
+                onFailure = { err -> _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Reset failed")) }
+            )
+        }
+    }
+
+    fun uninstallBootloopStopper() {
+        val access = _uiState.value.rootAccess
+        val su = access.suPathFound ?: return
+        if (access.status != RootStatusLevel.GRANTED || _uiState.value.bootloopStopperBusy) return
+        _uiState.update { it.copy(bootloopStopperBusy = true) }
+        viewModelScope.launch {
+            val res = BootloopStopperManager.uninstallHooks(su)
+            _uiState.update { it.copy(bootloopStopperBusy = false) }
+            res.fold(
+                onSuccess = { msg ->
+                    _events.emit(MaestroUiEvent.ShowMessage(msg))
+                    inspectBootloopStopper()
+                },
+                onFailure = { err -> _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Uninstall failed")) }
+            )
         }
     }
 
@@ -579,7 +664,18 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         return when (state.activeBiosScreen) {
             BiosScreen.MAIN_MENU -> false
-            BiosScreen.FILE_FINDER, BiosScreen.TWRP_FINDER, BiosScreen.RESCUE_KIT, BiosScreen.PARTITION_VAULT -> {
+            BiosScreen.FILE_FINDER,
+            BiosScreen.TWRP_FINDER,
+            BiosScreen.RESCUE_KIT,
+            BiosScreen.PARTITION_VAULT,
+            BiosScreen.PRE_FLASH_HEALTH,
+            BiosScreen.EMERGENCY_KIT,
+            BiosScreen.BOOTLOOP_STOPPER,
+            BiosScreen.KERNEL_INSPECTOR,
+            BiosScreen.DEBLOATER,
+            BiosScreen.PROP_TWEAKER,
+            BiosScreen.LOG_VIEWER,
+            BiosScreen.SU_CONFLICT_DOCTOR -> {
                 _uiState.update { it.copy(activeBiosScreen = BiosScreen.LIFE_SAVER_MENU) }
                 true
             }
@@ -933,19 +1029,20 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             val res = PartitionVaultManager.dumpPartition(su, entry, deviceCode)
             res.fold(
                 onSuccess = { dump ->
-                    val status = if (dump.verified) {
-                        "Backed up ${dump.entry.name} & SHA-256 VERIFIED (${dump.backupSha256.take(12)}…)."
-                    } else if (dump.backupSha256.isBlank()) {
-                        "Backed up ${dump.entry.name} (${dump.fileName}). sha256sum unavailable for auto-verify."
-                    } else {
-                        "Backed up ${dump.entry.name}, but SHA-256 MISMATCHED — retry dump!"
+                    val sizeLabel = "${formatBytesShort(dump.sizeBytes)} (${if (dump.sizeVerified) "size verified" else "size mismatch!"})"
+                    val status = when {
+                        !dump.sizeVerified -> "Backed up ${dump.entry.name} ($sizeLabel) — retry dump!"
+                        dump.verified -> "Backed up ${dump.entry.name} • $sizeLabel • SHA-256 OK (${dump.backupSha256.take(12)}…)"
+                        dump.backupSha256.isBlank() -> "Backed up ${dump.entry.name} • $sizeLabel (sha256sum unavailable)."
+                        else -> "Backed up ${dump.entry.name} • $sizeLabel, but SHA-256 MISMATCHED — retry dump!"
                     }
+                    val hasError = !dump.sizeVerified || (!dump.verified && dump.backupSha256.isNotBlank())
                     _uiState.update {
                         it.copy(
                             partitionVaultState = it.partitionVaultState.copy(
                                 dumpingPartition = null,
-                                lastStatusMessage = if (dump.verified || dump.backupSha256.isBlank()) status else null,
-                                lastError = if (!dump.verified && dump.backupSha256.isNotBlank()) status else null
+                                lastStatusMessage = if (!hasError) status else null,
+                                lastError = if (hasError) status else null
                             )
                         )
                     }
@@ -1005,7 +1102,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
             }
-            val summary = "Backed up $dumpedCount active partition(s) ($verifiedCount SHA-256 verified)."
+            val summary = "Backed up $dumpedCount active partition(s) ($verifiedCount SHA-256 + size verified) to ${PartitionVaultManager.BACKUP_DIR}/."
             _uiState.update {
                 it.copy(
                     partitionVaultState = it.partitionVaultState.copy(
@@ -1017,6 +1114,13 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             _events.emit(MaestroUiEvent.ShowMessage(summary))
             scanPartitionVault()
         }
+    }
+
+    private fun formatBytesShort(bytes: Long): String {
+        if (bytes <= 0L) return "0 B"
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1.0) String.format(java.util.Locale.US, "%.1f MB", mb)
+        else String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
     }
 
     fun verifyVaultBackup(backup: PartitionBackupEntry) {

@@ -350,10 +350,25 @@ object DeviceAwareGuideEngine {
                     "Keep your untouched '$stockFile' for build '$buildId' saved on PC for instant recovery.",
                     "Before taking future OTAs on $model: restore stock /$part first, apply the OTA, then patch the inactive slot before rebooting."
                 ),
-                tip = "If a module causes a bootloop, hold Volume Down during boot for Safe Mode or use Life Saver → Rescue Kit.",
+                tip = "If a module causes a bootloop, hold Volume Down during boot for Safe Mode or use Life Saver → Bootloop Stopper / Rescue Kit.",
                 commands = step8Commands
             )
+        ) + GuideContentRepository.fastbootGuideSteps(
+            modelName = model,
+            targetPartition = stockFile,
+            oemHint = hwComboHint(report.manufacturer)
         )
+    }
+
+    private fun hwComboHint(manufacturer: String): String {
+        val m = manufacturer.lowercase()
+        return when {
+            "samsung" in m -> "Vol Up + Vol Down while plugging USB (Download Mode)"
+            "xiaomi" in m || "redmi" in m || "poco" in m -> "Power + Volume Down"
+            "oneplus" in m || "oppo" in m || "realme" in m -> "Power + Volume Up + Volume Down"
+            "pixel" in m || "google" in m -> "Power + Volume Down"
+            else -> "Power + Volume Down (OEM-specific)"
+        }
     }
 
     suspend fun searchBestGuideOnWeb(

@@ -145,7 +145,13 @@ fun AwardBiosRootShell(
                         onOpenRescueKit = { viewModel.navigateBios(BiosScreen.RESCUE_KIT) },
                         onOpenPartitionVault = { viewModel.navigateBios(BiosScreen.PARTITION_VAULT) },
                         onOpenPreFlashHealth = { viewModel.navigateBios(BiosScreen.PRE_FLASH_HEALTH) },
-                        onOpenEmergencyKit = { viewModel.navigateBios(BiosScreen.EMERGENCY_KIT) }
+                        onOpenEmergencyKit = { viewModel.navigateBios(BiosScreen.EMERGENCY_KIT) },
+                        onOpenBootloopStopper = { viewModel.navigateBios(BiosScreen.BOOTLOOP_STOPPER) },
+                        onOpenKernelInspector = { viewModel.navigateBios(BiosScreen.KERNEL_INSPECTOR) },
+                        onOpenDebloater = { viewModel.navigateBios(BiosScreen.DEBLOATER) },
+                        onOpenPropTweaker = { viewModel.navigateBios(BiosScreen.PROP_TWEAKER) },
+                        onOpenLogViewer = { viewModel.navigateBios(BiosScreen.LOG_VIEWER) },
+                        onOpenSuConflictDoctor = { viewModel.navigateBios(BiosScreen.SU_CONFLICT_DOCTOR) }
                     )
                     BiosScreen.FILE_FINDER -> BiosLineageFinderScreen(
                         state = state,
@@ -181,6 +187,34 @@ fun AwardBiosRootShell(
                     BiosScreen.EMERGENCY_KIT -> BiosEmergencyKitScreen(
                         state = state,
                         onCopyCommand = viewModel::copyCommand
+                    )
+                    BiosScreen.BOOTLOOP_STOPPER -> BiosBootloopStopperScreen(
+                        state = state,
+                        onInstallHooks = viewModel::installBootloopStopper,
+                        onInspectStatus = viewModel::inspectBootloopStopper,
+                        onResetCounter = viewModel::resetBootloopStopperCounter,
+                        onUninstallHooks = viewModel::uninstallBootloopStopper,
+                        onOpenFastbootGuide = { viewModel.navigateBios(BiosScreen.GUIDE_LIST) },
+                        onCopyCommand = viewModel::copyCommand
+                    )
+                    BiosScreen.KERNEL_INSPECTOR -> BiosKernelInspectorScreen(
+                        state = state,
+                        onCheckRoot = viewModel::checkRootAccess,
+                        onCopyText = viewModel::copyCommand
+                    )
+                    BiosScreen.DEBLOATER -> BiosDebloaterScreen(
+                        state = state,
+                        onCheckRoot = viewModel::checkRootAccess
+                    )
+                    BiosScreen.PROP_TWEAKER -> BiosPropTweakerScreen(
+                        state = state,
+                        onCheckRoot = viewModel::checkRootAccess,
+                        onCopyText = viewModel::copyCommand
+                    )
+                    BiosScreen.LOG_VIEWER -> BiosLogViewerScreen(state = state)
+                    BiosScreen.SU_CONFLICT_DOCTOR -> BiosSuConflictDoctorScreen(
+                        state = state,
+                        onCopyText = viewModel::copyCommand
                     )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,
