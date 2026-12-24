@@ -50,33 +50,70 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Translucent modal prompt launched directly by `maestrod` whenever an app
- * calls `su` (e.g., Root Checker Basic). Handles Allow / Deny + Remember Forever
- * BEFORE Magisk ever sees the request.
+ * Entry point launched directly by `maestrod` whenever an app calls `su`.
+ *
+ * Posts a high-priority interactive notification (Allow / Once / Deny) and
+ * immediately finishes with no window overlay so root prompts work reliably
+ * on Android 7.1.2 (API 25) Virtual Master VMs where translucent background
+ * activities fail to appear. Falls back to the full dialog only when the user
+ * taps the notification body or notifications are disabled.
  */
 class SuperuserPromptActivity : ComponentActivity() {
-
-    companion object {
-        private val SAFE_REQ_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,96}$")
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val reqId = intent?.getStringExtra("req_id").orEmpty()
-        val callerUid = intent?.getIntExtra("caller_uid", -1) ?: -1
-        val token = intent?.getStringExtra("token").orEmpty()
+        val reqId = intent?.getStringExtra(SuperuserPromptNotifier.EXTRA_REQ_ID).orEmpty()
+        val callerUid = intent?.getIntExtra(SuperuserPromptNotifier.EXTRA_CALLER_UID, -1) ?: -1
+        val token = intent?.getStringExtra(SuperuserPromptNotifier.EXTRA_TOKEN).orEmpty()
+        val showDialog = intent?.getBooleanExtra(SuperuserPromptNotifier.EXTRA_SHOW_DIALOG, false) ?: false
 
         // Activity is exported so maestrod can launch it via `am start`; reject malformed
         // or missing extras immediately. Real authorization is enforced by maestrod via
         // SO_PEERCRED + .prompt_token (chmod 0600).
-        if (!SAFE_REQ_ID_REGEX.matches(reqId) || token.length < 16 || callerUid < 0) {
+        if (!SuperuserPromptNotifier.isValidRequest(reqId, callerUid, token)) {
             finish()
             return
         }
 
-        val engine = MaestroSuEngine(applicationContext)
+        val appCtx = applicationContext
+        val engine = MaestroSuEngine(appCtx)
         val (pkgName, appName) = engine.resolveAppIdentity(callerUid)
+
+        if (!showDialog) {
+            val posted = SuperuserPromptNotifier.postPromptNotification(
+                context = appCtx,
+                reqId = reqId,
+                callerUid = callerUid,
+                token = token,
+                appName = appName,
+                packageName = pkgName,
+                commandPreview = "Fetching command…"
+            )
+            if (posted) {
+                // Enrich the notification silently with the exact command preview.
+                Thread({
+                    val cmd = MaestroSuEngine.fetchPromptCommandOverSocket(reqId, token)
+                    if (SuperuserPromptNotifier.isRequestActive(reqId)) {
+                        SuperuserPromptNotifier.postPromptNotification(
+                            context = appCtx,
+                            reqId = reqId,
+                            callerUid = callerUid,
+                            token = token,
+                            appName = appName,
+                            packageName = pkgName,
+                            commandPreview = cmd,
+                            onlyAlertOnce = true
+                        )
+                    }
+                }, "maestro-su-cmd-preview").start()
+
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+                finish()
+                return
+            }
+        }
 
         setContent {
             RootingMaestroTheme(darkPref = com.example.data.model.MaterialDarkPref.DARK) {
@@ -87,6 +124,7 @@ class SuperuserPromptActivity : ComponentActivity() {
                     appName = appName,
                     packageName = pkgName,
                     onDecide = { allow, rememberForever ->
+                        SuperuserPromptNotifier.cancelPromptNotification(appCtx, reqId)
                         withContext(Dispatchers.IO) {
                             MaestroSuEngine.sendPromptDecisionOverSocket(
                                 reqId = reqId,

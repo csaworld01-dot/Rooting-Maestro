@@ -31,7 +31,7 @@
  *       uid=allow / uid=deny             (Legacy short format)
  *   - Logs non-root requests to /data/adb/maestro/requests.log:
  *       <epoch_ms>|<uid>|<GRANTED|DENIED>|<cmd_preview>
- *   - Prompts Rooting Maestro SuperuserPromptActivity FIRST via /system/bin/am
+ *   - Prompts Rooting Maestro SuperuserPromptActivity FIRST via /system/bin/am (posts interactive notification)
  *     (never delegates or falls through to Magisk!)
  *   - Validates prompt decisions against manager_uid + .prompt_token
  */
