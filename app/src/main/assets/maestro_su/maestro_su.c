@@ -346,12 +346,25 @@ static void launch_prompt_ui(const char *req_id, uid_t caller_uid, const char *t
     snprintf(uid_str, sizeof(uid_str), "%u", (unsigned int)caller_uid);
     pid = fork();
     if (pid == 0) {
-        int devnull = open("/dev/null", O_RDWR);
+        int devnull = open("/dev/null", O_RDONLY);
+        int logfd;
         if (devnull >= 0) {
             (void)dup2(devnull, STDIN_FILENO);
-            (void)dup2(devnull, STDOUT_FILENO);
-            (void)dup2(devnull, STDERR_FILENO);
             if (devnull > 2) close(devnull);
+        }
+        (void)mkdir(MAESTRO_HOME "/logs", 0700);
+        logfd = open(MAESTRO_HOME "/logs/maestrod.log", O_WRONLY | O_CREAT | O_APPEND, 0600);
+        if (logfd >= 0) {
+            (void)dup2(logfd, STDOUT_FILENO);
+            (void)dup2(logfd, STDERR_FILENO);
+            if (logfd > 2) close(logfd);
+        } else {
+            int dnout = open("/dev/null", O_WRONLY);
+            if (dnout >= 0) {
+                (void)dup2(dnout, STDOUT_FILENO);
+                (void)dup2(dnout, STDERR_FILENO);
+                if (dnout > 2) close(dnout);
+            }
         }
         (void)setgid(0);
         (void)setuid(0);
@@ -366,10 +379,19 @@ static void launch_prompt_ui(const char *req_id, uid_t caller_uid, const char *t
             "--es", "token", token,
             (char *)NULL
         );
+        fprintf(stderr, "maestrod: execl(/system/bin/am) failed errno=%d\n", errno);
         _exit(127);
     } else if (pid > 0) {
         int st = 0;
         (void)waitpid(pid, &st, 0);
+        if (WIFEXITED(st) && WEXITSTATUS(st) != 0) {
+            FILE *lf = fopen(MAESTRO_HOME "/logs/maestrod.log", "a");
+            if (lf != NULL) {
+                fprintf(lf, "maestrod: am start failed exit=%d req=%s uid=%u\n",
+                        WEXITSTATUS(st), req_id, (unsigned int)caller_uid);
+                fclose(lf);
+            }
+        }
     }
 }
 

@@ -56,6 +56,10 @@ import kotlinx.coroutines.withContext
  */
 class SuperuserPromptActivity : ComponentActivity() {
 
+    companion object {
+        private val SAFE_REQ_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,96}$")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -63,7 +67,10 @@ class SuperuserPromptActivity : ComponentActivity() {
         val callerUid = intent?.getIntExtra("caller_uid", -1) ?: -1
         val token = intent?.getStringExtra("token").orEmpty()
 
-        if (reqId.isBlank() || token.isBlank() || callerUid < 0) {
+        // Activity is exported so maestrod can launch it via `am start`; reject malformed
+        // or missing extras immediately. Real authorization is enforced by maestrod via
+        // SO_PEERCRED + .prompt_token (chmod 0600).
+        if (!SAFE_REQ_ID_REGEX.matches(reqId) || token.length < 16 || callerUid < 0) {
             finish()
             return
         }
