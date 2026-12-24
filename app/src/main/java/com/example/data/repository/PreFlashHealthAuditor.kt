@@ -49,7 +49,7 @@ data class PreFlashHealthReport(
 ) {
     fun formatPlainReport(): String = buildString {
         val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(timestampMs))
-        appendLine("=== ROOTING MAESTRO PRE-FLASH HEALTH REPORT (v1.3.8a) ===")
+        appendLine("=== ROOTING MAESTRO PRE-FLASH HEALTH REPORT (v1.3.8b) ===")
         appendLine("TIME=$ts | VERDICT=$readinessLabel")
         appendLine("PASS=$passCount WARN=$warnCount RISK=$failCount")
         appendLine("SLOT=${activeSlot.ifBlank { "A-only" }} AB=$isAbDevice VAB=$isVirtualAb DYNAMIC=$isDynamicPartitions")

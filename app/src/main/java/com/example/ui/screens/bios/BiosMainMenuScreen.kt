@@ -391,7 +391,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.8a",
+            text = "POST OK  •  API ${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.8b",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)
