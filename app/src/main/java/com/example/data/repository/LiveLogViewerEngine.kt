@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -68,6 +69,9 @@ object LiveLogViewerEngine {
             return@flow
         }
 
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
+            proc.destroyCompat()
+        }
         try {
             proc.inputStream.bufferedReader().use { reader ->
                 while (currentCoroutineContext().isActive) {
@@ -75,11 +79,15 @@ object LiveLogViewerEngine {
                     if (line.isNotEmpty()) emit(line)
                 }
             }
-            val code = runCatching { proc.waitFor() }.getOrDefault(0)
-            if (source == LogSource.DMESG && code != 0) {
-                emit("[INFO] dmesg exited with code $code (root required on most Android builds).")
+            if (currentCoroutineContext().isActive) {
+                val finished = runCatching { proc.waitForCompat(5L) }.getOrDefault(false)
+                val code = if (finished) runCatching { proc.exitValue() }.getOrDefault(0) else 0
+                if (source == LogSource.DMESG && code != 0) {
+                    emit("[INFO] dmesg exited with code $code (root required on most Android builds).")
+                }
             }
         } finally {
+            cancelHandle?.dispose()
             proc.destroyCompat()
         }
     }.flowOn(Dispatchers.IO)
@@ -104,26 +112,28 @@ object LiveLogViewerEngine {
         }
 
         val targetPath = "$EXPORT_DIR/$fileName"
-        if (!suPath.isNullOrBlank()) {
-            val out = runSuScriptCompat(
-                suPath,
-                "mkdir -p '$EXPORT_DIR' && cp ${shellSingleQuote(tempFile.absolutePath)} '$targetPath' && chmod 644 '$targetPath'",
-                timeoutSec = 15L
-            )
-            tempFile.delete()
-            if (out.exitCode == 0) {
-                return@withContext Result.success(targetPath)
+        try {
+            if (!suPath.isNullOrBlank()) {
+                val out = runSuScriptCompat(
+                    suPath,
+                    "mkdir -p '$EXPORT_DIR' && cp ${shellSingleQuote(tempFile.absolutePath)} '$targetPath' && chmod 644 '$targetPath'",
+                    timeoutSec = 15L
+                )
+                if (out.exitCode == 0) {
+                    return@withContext Result.success(targetPath)
+                }
             }
-        }
 
-        // Non-root fallback: app-specific external directory (zero storage permission required).
-        val extDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
-        runCatching {
-            extDir.mkdirs()
-            val fallbackFile = File(extDir, fileName)
-            tempFile.copyTo(fallbackFile, overwrite = true)
-            tempFile.delete()
-            fallbackFile.absolutePath
+            // Non-root fallback: app-specific external directory (zero storage permission required).
+            val extDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
+            return@withContext runCatching {
+                extDir.mkdirs()
+                val fallbackFile = File(extDir, fileName)
+                tempFile.copyTo(fallbackFile, overwrite = true)
+                fallbackFile.absolutePath
+            }
+        } finally {
+            runCatching { tempFile.delete() }
         }
     }
 }

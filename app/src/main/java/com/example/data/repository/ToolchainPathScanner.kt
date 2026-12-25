@@ -111,9 +111,18 @@ object ToolchainPathScanner {
     }
 
     private fun readSingleProp(key: String): String = runCatching {
-        val proc = ProcessBuilder("getprop", key).start()
-        val out = proc.inputStream.bufferedReader().use { it.readText().trim() }
-        proc.waitFor()
-        out
+        val proc = ProcessBuilder("getprop", key)
+            .redirectErrorStream(true)
+            .start()
+        try {
+            val out = proc.inputStream.bufferedReader().use { it.readText().trim() }
+            if (!proc.waitForCompat(4L)) {
+                proc.destroyCompat()
+                return@runCatching ""
+            }
+            out
+        } finally {
+            proc.destroyCompat()
+        }
     }.getOrDefault("")
 }

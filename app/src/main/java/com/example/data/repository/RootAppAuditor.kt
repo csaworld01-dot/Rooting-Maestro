@@ -51,7 +51,7 @@ object RootAppAuditor {
 
     private val KNOWN_STORES = setOf(
         "com.android.vending",
-        "com.amazon.venezuela",
+        "com.amazon.venezia",
         "org.fdroid.fdroid",
         "com.google.android.feedback",
         "com.sec.android.app.samsungapps"

@@ -1,6 +1,8 @@
 package com.example.ui.screens.material
 
 import androidx.compose.foundation.BorderStroke
+import com.example.data.repository.destroyCompat
+import com.example.data.repository.waitForCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -531,16 +533,24 @@ private fun measureCsprngEntropyInternal(): EntropySampleResult {
 
 private fun readSystemProperties(): List<Pair<String, String>> {
     return runCatching {
-        val proc = ProcessBuilder("getprop").start()
-        val lines = proc.inputStream.bufferedReader().useLines { seq ->
-            seq.take(1500).toList()
-        }
-        proc.waitFor()
-        val regex = Regex("""^\[([^\]]+)\]:\s*\[(.*)]$""")
-        lines.mapNotNull { line ->
-            regex.matchEntire(line.trim())?.let { m ->
-                m.groupValues[1] to m.groupValues[2]
+        val proc = ProcessBuilder("getprop")
+            .redirectErrorStream(true)
+            .start()
+        try {
+            val lines = proc.inputStream.bufferedReader().useLines { seq ->
+                seq.take(1500).toList()
             }
-        }.sortedBy { it.first }
+            if (!proc.waitForCompat(6L)) {
+                proc.destroyCompat()
+            }
+            val regex = Regex("""^\[([^\]]+)\]:\s*\[(.*)]$""")
+            lines.mapNotNull { line ->
+                regex.matchEntire(line.trim())?.let { m ->
+                    m.groupValues[1] to m.groupValues[2]
+                }
+            }.sortedBy { it.first }
+        } finally {
+            proc.destroyCompat()
+        }
     }.getOrDefault(emptyList())
 }

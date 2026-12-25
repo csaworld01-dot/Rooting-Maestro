@@ -132,20 +132,30 @@ object SystemSnapshotEngine {
         return file.exists() && file.delete()
     }
 
-    fun exportSnapshotToSdcard(suPath: String?, snapshot: SystemSnapshot): Result<String> {
+    fun exportSnapshotToSdcard(context: Context, suPath: String?, snapshot: SystemSnapshot): Result<String> {
         val fileName = "${snapshot.id}.json"
         val dest = "$EXPORT_DIR/$fileName"
         val json = toJson(snapshot)
         return runCatching {
-            val out = if (!suPath.isNullOrBlank()) {
+            if (!suPath.isNullOrBlank()) {
                 val cmd = "mkdir -p ${shellSingleQuote(EXPORT_DIR)} && cat <<'MAESTRO_SNAP_EOF' > ${shellSingleQuote(dest)}\n$json\nMAESTRO_SNAP_EOF\n"
-                runSuScriptCompat(suPath, cmd, timeoutSec = 10L)
-            } else {
-                val dir = File(EXPORT_DIR).apply { mkdirs() }
-                File(dir, fileName).writeText(json, Charsets.UTF_8)
-                ShellExecOut(0, dest, "")
+                val out = runSuScriptCompat(suPath, cmd, timeoutSec = 10L)
+                if (out.exitCode == 0) return@runCatching dest
             }
-            if (out.exitCode == 0) dest else error(out.stderr.ifBlank { "Export exited ${out.exitCode}" })
+            if (!AndroidApiCompatEngine.useScopedStorageApi29()) {
+                val legacyDir = File(EXPORT_DIR)
+                if (legacyDir.mkdirs() || legacyDir.canWrite()) {
+                    val legacyDest = File(legacyDir, fileName)
+                    if (runCatching { legacyDest.writeText(json, Charsets.UTF_8) }.isSuccess) {
+                        return@runCatching legacyDest.absolutePath
+                    }
+                }
+            }
+            val fallbackDir = File(context.getExternalFilesDir(null) ?: context.filesDir, INTERNAL_DIR)
+            fallbackDir.mkdirs()
+            val fallbackFile = File(fallbackDir, fileName)
+            fallbackFile.writeText(json, Charsets.UTF_8)
+            fallbackFile.absolutePath
         }
     }
 

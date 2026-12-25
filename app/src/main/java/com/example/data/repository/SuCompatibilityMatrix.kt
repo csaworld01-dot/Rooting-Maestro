@@ -157,18 +157,36 @@ object SuCompatibilityMatrix {
             "1" -> "Enforcing"
             "0" -> "Permissive"
             else -> runCatching {
-                val p = ProcessBuilder("getenforce").start()
-                val out = p.inputStream.bufferedReader().use { it.readText().trim() }
-                p.waitFor()
-                out
+                val p = ProcessBuilder("getenforce")
+                    .redirectErrorStream(true)
+                    .start()
+                try {
+                    val out = p.inputStream.bufferedReader().use { it.readText().trim() }
+                    if (!p.waitForCompat(4L)) {
+                        p.destroyCompat()
+                        return@runCatching ""
+                    }
+                    out
+                } finally {
+                    p.destroyCompat()
+                }
             }.getOrDefault("").ifBlank { "Restricted" }
         }
     }
 
     private fun readProp(key: String): String = runCatching {
-        val p = ProcessBuilder("getprop", key).start()
-        val out = p.inputStream.bufferedReader().use { it.readText().trim() }
-        p.waitFor()
-        out
+        val p = ProcessBuilder("getprop", key)
+            .redirectErrorStream(true)
+            .start()
+        try {
+            val out = p.inputStream.bufferedReader().use { it.readText().trim() }
+            if (!p.waitForCompat(4L)) {
+                p.destroyCompat()
+                return@runCatching ""
+            }
+            out
+        } finally {
+            p.destroyCompat()
+        }
     }.getOrDefault("")
 }

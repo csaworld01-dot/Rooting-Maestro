@@ -116,7 +116,7 @@ object RootDebloaterManager {
 
     private fun resolveLabelCompat(pm: PackageManager, pkg: String): String {
         return runCatching {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val info = if (AndroidApiCompatEngine.usePackageInfoFlagsApi33() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()))
             } else {
                 @Suppress("DEPRECATION")

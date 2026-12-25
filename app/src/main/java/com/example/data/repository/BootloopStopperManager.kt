@@ -286,6 +286,7 @@ object BootloopStopperManager {
         val finished = process.waitForCompat(20L)
         if (!finished) {
             process.destroyCompat()
+            tOut.join(400); tErr.join(400)
             error("Root command timed out.")
         }
         tOut.join(400); tErr.join(400)

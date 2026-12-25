@@ -192,10 +192,12 @@ elif [ -e /sbin/magisk ]; then
   rm -f /sbin/su 2>/dev/null && ln -sf /sbin/magisk /sbin/su 2>/dev/null || true
 fi
 if [ -f /data/adb/maestro/maestrod.pid ]; then
-  kill "$(cat /data/adb/maestro/maestrod.pid 2>/dev/null)" 2>/dev/null || true
+  OLD_PID="$(cat /data/adb/maestro/maestrod.pid 2>/dev/null || echo '')"
+  if [ -n "$OLD_PID" ] && [ "$OLD_PID" != "$$" ] && [ "$OLD_PID" != "$PPID" ]; then
+    kill "$OLD_PID" 2>/dev/null || true
+  fi
   rm -f /data/adb/maestro/maestrod.pid 2>/dev/null || true
 fi
-pkill -f "[m]aestro-su --daemon" 2>/dev/null || true
 echo "Restored previous su handler."
 EOF
 chmod 755 "$BIN_DIR/restore-magisk-su.sh"
@@ -205,10 +207,12 @@ if [ -x "$MAESTRO_SU" ]; then
   # Stop any older daemon version so v1.3.6 takes over the socket cleanly
   if [ -n "${1:-}" ]; then
     if [ -f "$MAESTRO_HOME/maestrod.pid" ]; then
-      kill "$(cat "$MAESTRO_HOME/maestrod.pid" 2>/dev/null)" 2>/dev/null || true
+      OLD_PID="$(cat "$MAESTRO_HOME/maestrod.pid" 2>/dev/null || echo '')"
+      if [ -n "$OLD_PID" ] && [ "$OLD_PID" != "$$" ] && [ "$OLD_PID" != "$PPID" ]; then
+        kill "$OLD_PID" 2>/dev/null || true
+      fi
       rm -f "$MAESTRO_HOME/maestrod.pid" 2>/dev/null || true
     fi
-    pkill -f "[m]aestro-su --daemon" 2>/dev/null || true
     sleep 1
   fi
 

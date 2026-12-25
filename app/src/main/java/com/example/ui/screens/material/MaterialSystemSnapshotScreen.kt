@@ -308,7 +308,7 @@ fun MaterialSystemSnapshotSection(
                                 onClick = {
                                     scope.launch {
                                         val exported = withContext(Dispatchers.IO) {
-                                            SystemSnapshotEngine.exportSnapshotToSdcard(if (isRooted) suPath else null, snap)
+                                            SystemSnapshotEngine.exportSnapshotToSdcard(context, if (isRooted) suPath else null, snap)
                                         }
                                         statusMsg = exported.fold(
                                             onSuccess = { path -> "Exported to $path" },

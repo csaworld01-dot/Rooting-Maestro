@@ -298,13 +298,25 @@ class MaestroSuEngine(private val context: Context) {
         val effectiveDecision = if (remFlag == 0) "ask" else decision.id
         val ts = System.currentTimeMillis()
         val entry = "${uid}=${effectiveDecision}|${remFlag}|${ts}|${safeLabel}"
+        val lockFile = "$MAESTRO_HOME/.policies.lock"
         val cmd = """
             mkdir -p $MAESTRO_HOME
             touch $MAESTRO_POLICY_FILE
-            grep -v '^${uid}=' $MAESTRO_POLICY_FILE > ${MAESTRO_POLICY_FILE}.tmp || true
-            echo "$entry" >> ${MAESTRO_POLICY_FILE}.tmp
-            mv ${MAESTRO_POLICY_FILE}.tmp $MAESTRO_POLICY_FILE
-            chmod 600 $MAESTRO_POLICY_FILE
+            UPDATE_POLICY() {
+              TMP="${MAESTRO_POLICY_FILE}.tmp.${'$'}${'$'}"
+              grep -v '^${uid}=' $MAESTRO_POLICY_FILE > "${'$'}TMP" || true
+              echo "$entry" >> "${'$'}TMP"
+              mv "${'$'}TMP" $MAESTRO_POLICY_FILE
+              chmod 600 $MAESTRO_POLICY_FILE
+            }
+            if command -v flock >/dev/null 2>&1; then
+              (
+                flock -x 9 || exit 1
+                UPDATE_POLICY
+              ) 9>"$lockFile"
+            else
+              UPDATE_POLICY
+            fi
         """.trimIndent()
         execRootText(suPath, cmd, 10L).map {
             "Saved UID $uid -> ${if (remFlag == 0) "Ask Every Time" else decision.label}"

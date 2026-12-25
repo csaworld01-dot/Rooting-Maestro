@@ -204,7 +204,7 @@ fun BiosSystemSnapshotScreen(
                                     .clickable {
                                         scope.launch {
                                             val out = withContext(Dispatchers.IO) {
-                                                SystemSnapshotEngine.exportSnapshotToSdcard(if (isRooted) suPath else null, snap)
+                                                SystemSnapshotEngine.exportSnapshotToSdcard(context, if (isRooted) suPath else null, snap)
                                             }
                                             statusMsg = out.fold(
                                                 onSuccess = { p -> onCopyText(p, "Snapshot path"); "EXPORTED: $p" },

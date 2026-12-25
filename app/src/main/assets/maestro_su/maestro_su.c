@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -61,6 +62,7 @@
 #define MAESTRO_HOME          "/data/adb/maestro"
 #define MAESTRO_BIN_PATH      "/data/adb/maestro/bin/maestro-su"
 #define MAESTRO_POLICY_FILE   "/data/adb/maestro/policies.conf"
+#define MAESTRO_POLICY_LOCK   "/data/adb/maestro/.policies.lock"
 #define MAESTRO_LOG_FILE      "/data/adb/maestro/requests.log"
 #define MAESTRO_MANAGER_FILE  "/data/adb/maestro/manager_uid"
 #define MAESTRO_TOKEN_FILE    "/data/adb/maestro/.prompt_token"
@@ -289,24 +291,48 @@ static int lookup_uid_policy(uid_t caller_uid) {
 static void save_uid_policy(uid_t target_uid, const char *action, int remember) {
     FILE *in_fp;
     FILE *out_fp;
+    int lock_fd;
     char tmp_path[192];
     char line[512];
     char prefix[32];
+    char saved_label[96];
     size_t prefix_len;
     unsigned long long ts = now_epoch_ms();
 
     (void)mkdir(MAESTRO_HOME, 0700);
+    lock_fd = open(MAESTRO_POLICY_LOCK, O_CREAT | O_RDWR, 0600);
+    if (lock_fd >= 0) {
+        (void)flock(lock_fd, LOCK_EX);
+    }
+
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%ld", MAESTRO_POLICY_FILE, (long)getpid());
     snprintf(prefix, sizeof(prefix), "%u=", (unsigned int)target_uid);
     prefix_len = strlen(prefix);
+    saved_label[0] = '\0';
 
     out_fp = fopen(tmp_path, "w");
-    if (!out_fp) return;
+    if (!out_fp) {
+        if (lock_fd >= 0) {
+            (void)flock(lock_fd, LOCK_UN);
+            close(lock_fd);
+        }
+        return;
+    }
 
     in_fp = fopen(MAESTRO_POLICY_FILE, "r");
     if (in_fp != NULL) {
         while (fgets(line, sizeof(line), in_fp) != NULL) {
-            if (strncmp(line, prefix, prefix_len) == 0) continue;
+            if (strncmp(line, prefix, prefix_len) == 0) {
+                char *p1 = strchr(line + prefix_len, '|');
+                char *p2 = p1 ? strchr(p1 + 1, '|') : NULL;
+                char *p3 = p2 ? strchr(p2 + 1, '|') : NULL;
+                if (p3 != NULL) {
+                    strncpy(saved_label, p3 + 1, sizeof(saved_label) - 1);
+                    saved_label[sizeof(saved_label) - 1] = '\0';
+                    trim_line(saved_label);
+                }
+                continue;
+            }
             fputs(line, out_fp);
         }
         fclose(in_fp);
@@ -316,11 +342,16 @@ static void save_uid_policy(uid_t target_uid, const char *action, int remember) 
         fputs("0=allow|1|0|root\n", out_fp);
     }
 
-    fprintf(out_fp, "%u=%s|%d|%llu|\n", (unsigned int)target_uid, action, remember ? 1 : 0, ts);
+    fprintf(out_fp, "%u=%s|%d|%llu|%s\n", (unsigned int)target_uid, action, remember ? 1 : 0, ts, saved_label);
     fclose(out_fp);
     (void)chmod(tmp_path, 0600);
     (void)rename(tmp_path, MAESTRO_POLICY_FILE);
     (void)chmod(MAESTRO_POLICY_FILE, 0600);
+
+    if (lock_fd >= 0) {
+        (void)flock(lock_fd, LOCK_UN);
+        close(lock_fd);
+    }
 }
 
 static void append_request_log(uid_t caller_uid, int granted, const char *cmd) {
@@ -373,7 +404,7 @@ static void launch_prompt_ui(const char *req_id, uid_t caller_uid, const char *t
             "start",
             "--user", "0",
             "-n", MAESTRO_APP_COMPONENT,
-            "-f", "0x10008000", /* FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK */
+            "-f", "0x10000000", /* FLAG_ACTIVITY_NEW_TASK (preserve active prompt dialog) */
             "--es", "req_id", req_id,
             "--ei", "caller_uid", uid_str,
             "--es", "token", token,
@@ -492,11 +523,18 @@ static void handle_decide_msg(int client_fd, uid_t peer_uid, const char *payload
     }
 
     snprintf(dec_path, sizeof(dec_path), "%s/%s.dec", MAESTRO_PROMPTS_DIR, req_id);
-    fp = fopen(dec_path, "w");
-    if (fp != NULL) {
-        fprintf(fp, "%s\n", action);
-        fclose(fp);
-        (void)chmod(dec_path, 0600);
+    {
+        char dec_tmp[288];
+        snprintf(dec_tmp, sizeof(dec_tmp), "%s.tmp.%ld", dec_path, (long)getpid());
+        fp = fopen(dec_tmp, "w");
+        if (fp != NULL) {
+            fprintf(fp, "%s\n", action);
+            fclose(fp);
+            (void)chmod(dec_tmp, 0600);
+            if (rename(dec_tmp, dec_path) != 0) {
+                (void)unlink(dec_tmp);
+            }
+        }
     }
     (void)send_frame(client_fd, MSG_STDOUT, "OK\n", 3U);
     (void)send_exit_code(client_fd, 0);
@@ -544,7 +582,14 @@ static void exec_and_stream(int client_fd, const char *cmd) {
     pid_t pid;
     int exit_code = 1;
 
-    if (pipe(out_pipe) != 0 || pipe(err_pipe) != 0) {
+    if (pipe(out_pipe) != 0) {
+        (void)send_stderr_str(client_fd, "maestro-su: pipe failed\n");
+        (void)send_exit_code(client_fd, 1);
+        return;
+    }
+    if (pipe(err_pipe) != 0) {
+        close(out_pipe[0]);
+        close(out_pipe[1]);
         (void)send_stderr_str(client_fd, "maestro-su: pipe failed\n");
         (void)send_exit_code(client_fd, 1);
         return;

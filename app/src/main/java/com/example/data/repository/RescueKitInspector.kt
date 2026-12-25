@@ -260,9 +260,16 @@ object RescueKitInspector {
             val proc = ProcessBuilder("getprop", name)
                 .redirectErrorStream(true)
                 .start()
-            val out = proc.inputStream.bufferedReader().use { it.readText().trim() }
-            proc.waitFor()
-            out
+            try {
+                val out = proc.inputStream.bufferedReader().use { it.readText().trim() }
+                if (!proc.waitForCompat(4L)) {
+                    proc.destroyCompat()
+                    return ""
+                }
+                out
+            } finally {
+                proc.destroyCompat()
+            }
         } catch (_: Exception) {
             ""
         }

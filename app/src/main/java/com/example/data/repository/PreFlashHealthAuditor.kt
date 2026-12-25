@@ -292,16 +292,24 @@ object PreFlashHealthAuditor {
     }
 
     private fun readPropsMap(): Map<String, String> = runCatching {
-        val proc = ProcessBuilder("getprop").start()
-        val lines = proc.inputStream.bufferedReader().useLines { it.take(1500).toList() }
-        proc.waitFor()
-        val regex = Regex("""^\[([^\]]+)\]:\s*\[(.*)]$""")
-        buildMap {
-            lines.forEach { line ->
-                regex.matchEntire(line.trim())?.let { m ->
-                    put(m.groupValues[1], m.groupValues[2])
+        val proc = ProcessBuilder("getprop")
+            .redirectErrorStream(true)
+            .start()
+        try {
+            val lines = proc.inputStream.bufferedReader().useLines { it.take(1500).toList() }
+            if (!proc.waitForCompat(6L)) {
+                proc.destroyCompat()
+            }
+            val regex = Regex("""^\[([^\]]+)\]:\s*\[(.*)]$""")
+            buildMap {
+                lines.forEach { line ->
+                    regex.matchEntire(line.trim())?.let { m ->
+                        put(m.groupValues[1], m.groupValues[2])
+                    }
                 }
             }
+        } finally {
+            proc.destroyCompat()
         }
     }.getOrDefault(emptyMap())
 

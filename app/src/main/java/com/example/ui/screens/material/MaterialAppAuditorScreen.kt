@@ -82,7 +82,7 @@ fun MaterialAppAuditorSection(
         }
     }
 
-    LaunchedEffect(state.superuserPolicies.size, state.apiCapOverride) {
+    LaunchedEffect(state.superuserPolicies, state.apiCapOverride) {
         scanNow()
     }
 

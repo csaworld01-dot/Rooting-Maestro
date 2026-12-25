@@ -43,6 +43,7 @@ object SuperuserPromptNotifier {
     private const val ACCENT_COLOR_EMERALD = 0xFF10B981.toInt()
     private val SAFE_REQ_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,96}$")
     private val activeReqIds: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+    private val notifLock = Any()
 
     fun isRequestActive(reqId: String): Boolean = activeReqIds.contains(reqId)
 
@@ -96,10 +97,16 @@ object SuperuserPromptNotifier {
         commandPreview: String,
         onlyAlertOnce: Boolean = false
     ): Boolean {
-        if (onlyAlertOnce && !activeReqIds.contains(reqId)) return false
+        if (onlyAlertOnce) {
+            synchronized(notifLock) {
+                if (!activeReqIds.contains(reqId)) return false
+            }
+        }
         if (!canPostNotifications(context)) return false
         ensureChannel(context)
-        if (!onlyAlertOnce) activeReqIds.add(reqId)
+        if (!onlyAlertOnce) {
+            synchronized(notifLock) { activeReqIds.add(reqId) }
+        }
 
         val notifId = notificationIdFor(reqId)
         val safeCmd = commandPreview.trim().ifBlank { "su root command" }.take(240)
@@ -167,15 +174,22 @@ object SuperuserPromptNotifier {
             .addAction(0, "Deny", denyIntent)
             .build()
 
-        return runCatching {
-            NotificationManagerCompat.from(context).notify(notifId, notification)
-            true
-        }.getOrDefault(false)
+        return synchronized(notifLock) {
+            if (onlyAlertOnce && !activeReqIds.contains(reqId)) {
+                return@synchronized false
+            }
+            runCatching {
+                NotificationManagerCompat.from(context).notify(notifId, notification)
+                true
+            }.getOrDefault(false)
+        }
     }
 
     fun cancelPromptNotification(context: Context, reqId: String) {
-        activeReqIds.remove(reqId)
-        NotificationManagerCompat.from(context).cancel(notificationIdFor(reqId))
+        synchronized(notifLock) {
+            activeReqIds.remove(reqId)
+            NotificationManagerCompat.from(context).cancel(notificationIdFor(reqId))
+        }
     }
 
     private fun buildActionPendingIntent(

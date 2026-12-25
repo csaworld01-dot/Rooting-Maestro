@@ -375,6 +375,20 @@ object MaestroSuReleaseInstaller {
         }
     }
 
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) error("File exceeds 16 MB limit")
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     private fun extractAbiBinaryFromZip(zipBytes: ByteArray, preferredAbis: List<String>): Pair<String, ByteArray>? {
         val entries = linkedMapOf<String, ByteArray>()
         runCatching {
@@ -383,8 +397,8 @@ object MaestroSuReleaseInstaller {
                     val entry = zis.nextEntry ?: break
                     val baseName = entry.name.substringAfterLast('/')
                     if (!entry.isDirectory && baseName.startsWith("maestro-su-")) {
-                        val bytes = zis.readBytes()
-                        if (bytes.size <= MAX_DOWNLOAD_BYTES) {
+                        val bytes = runCatching { readBoundedBytes(zis, MAX_DOWNLOAD_BYTES) }.getOrNull()
+                        if (bytes != null) {
                             entries[baseName] = bytes
                         }
                     }
@@ -396,7 +410,7 @@ object MaestroSuReleaseInstaller {
             val key = "maestro-su-$abi"
             entries[key]?.let { return key to it }
         }
-        return entries.entries.firstOrNull()?.let { it.key to it.value }
+        return null
     }
 
     private fun httpGetBytes(urlStr: String, accept: String): Result<ByteArray> = runCatching {
@@ -424,9 +438,7 @@ object MaestroSuReleaseInstaller {
                     val errText = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
                     error("HTTP $code ${errText.take(120)}")
                 }
-                val bytes = conn.inputStream.use { it.readBytes() }
-                if (bytes.size > MAX_DOWNLOAD_BYTES) error("File exceeds 16 MB limit")
-                return@runCatching bytes
+                return@runCatching conn.inputStream.use { readBoundedBytes(it, MAX_DOWNLOAD_BYTES) }
             } finally {
                 conn.disconnect()
             }

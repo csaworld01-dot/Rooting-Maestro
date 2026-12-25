@@ -68,7 +68,7 @@ fun BiosAppAuditorScreen(
         }
     }
 
-    LaunchedEffect(state.superuserPolicies.size, state.apiCapOverride) { scan() }
+    LaunchedEffect(state.superuserPolicies, state.apiCapOverride) { scan() }
     val visible = remember(apps, query, filter) { RootAppAuditor.filterApps(apps, query, filter) }
 
     Column(
@@ -82,20 +82,42 @@ fun BiosAppAuditorScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = BiosTextStyles.BodyCompact.copy(color = AwardBiosColors.VgaYellow),
-                    cursorBrush = SolidColor(AwardBiosColors.VgaYellow),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .border(1.dp, AwardBiosColors.VgaCyan)
-                        .background(AwardBiosColors.VgaDarkBlue)
-                        .padding(horizontal = 8.dp, vertical = 12.dp)
-                        .testTag("bios_app_auditor_search")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = BiosTextStyles.BodyCompact.copy(color = AwardBiosColors.VgaYellow),
+                        cursorBrush = SolidColor(AwardBiosColors.VgaYellow),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaCyan)
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
+                            .testTag("bios_app_auditor_search")
+                    )
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, AwardBiosColors.VgaGreen)
+                            .background(AwardBiosColors.VgaDarkBlue)
+                            .clickable(enabled = !loading) { scan() }
+                            .padding(horizontal = 10.dp)
+                            .testTag("bios_app_auditor_rescan"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (loading) "[ ... ]" else "[ RESCAN ]",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaGreen
+                        )
+                    }
+                }
 
                 Row(
                     modifier = Modifier

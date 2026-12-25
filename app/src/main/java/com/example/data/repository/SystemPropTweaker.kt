@@ -166,9 +166,11 @@ object SystemPropTweaker {
         """.trimIndent()
 
         val out = runSuScriptCompat(suPath, script, timeoutSec = 20L)
-        if (out.exitCode != 0 && !out.stdout.contains("BACKUP=")) {
+        if (out.exitCode != 0) {
+            val backupNote = if (out.stdout.contains("BACKUP=")) " (backup saved to $backupPath)" else ""
+            val detail = out.stderr.ifBlank { out.stdout.ifBlank { "Exit ${out.exitCode}" } }
             return@withContext Result.failure(
-                IllegalStateException(out.stderr.ifBlank { out.stdout.ifBlank { "Failed to update prop" } })
+                IllegalStateException("Failed to update prop$backupNote: $detail")
             )
         }
         val usedRp = out.stdout.contains("RP=1")

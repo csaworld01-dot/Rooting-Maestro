@@ -963,7 +963,7 @@ class RootShellManager(private val context: Context) {
  * Process.waitFor(long, TimeUnit) was added in API 26 (Android 8.0) and throws
  * NoSuchMethodError on Android 7.x devices.
  */
-internal fun Process.waitForCompat(timeoutSec: Long): Boolean {
+fun Process.waitForCompat(timeoutSec: Long): Boolean {
     if (AndroidApiCompatEngine.useProcessWaitForTimeout() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         return waitFor(timeoutSec, TimeUnit.SECONDS)
     }
@@ -989,7 +989,7 @@ internal fun Process.waitForCompat(timeoutSec: Long): Boolean {
 /**
  * API 24+ compatible Process.destroyForcibly() (added in API 26).
  */
-internal fun Process.destroyCompat() {
+fun Process.destroyCompat() {
     if (AndroidApiCompatEngine.useProcessDestroyForcibly() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         destroyForcibly()
     } else {
