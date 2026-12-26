@@ -189,7 +189,7 @@ object AndroidApiCompatEngine {
                 id = "dynamic_color",
                 name = "Material You Dynamic Color",
                 minApi = 31,
-                activeBehavior = "API 31+ wallpaper palette eligible",
+                activeBehavior = "OS supported (using curated Maestro green palette)",
                 fallbackBehavior = "Curated Maestro static M3 palette"
             ),
             row(
