@@ -31,7 +31,7 @@
  *       uid=allow / uid=deny             (Legacy short format)
  *   - Logs non-root requests to /data/adb/maestro/requests.log:
  *       <epoch_ms>|<uid>|<GRANTED|DENIED>|<cmd_preview>
- *   - Prompts Rooting Maestro SuperuserPromptActivity FIRST via /system/bin/am
+ *   - Prompts Rooting Maestro SuperuserPromptActivity FIRST via /system/bin/am (posts interactive notification)
  *     (never delegates or falls through to Magisk!)
  *   - Validates prompt decisions against manager_uid + .prompt_token
  */
@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -61,6 +62,7 @@
 #define MAESTRO_HOME          "/data/adb/maestro"
 #define MAESTRO_BIN_PATH      "/data/adb/maestro/bin/maestro-su"
 #define MAESTRO_POLICY_FILE   "/data/adb/maestro/policies.conf"
+#define MAESTRO_POLICY_LOCK   "/data/adb/maestro/.policies.lock"
 #define MAESTRO_LOG_FILE      "/data/adb/maestro/requests.log"
 #define MAESTRO_MANAGER_FILE  "/data/adb/maestro/manager_uid"
 #define MAESTRO_TOKEN_FILE    "/data/adb/maestro/.prompt_token"
@@ -289,24 +291,48 @@ static int lookup_uid_policy(uid_t caller_uid) {
 static void save_uid_policy(uid_t target_uid, const char *action, int remember) {
     FILE *in_fp;
     FILE *out_fp;
+    int lock_fd;
     char tmp_path[192];
     char line[512];
     char prefix[32];
+    char saved_label[96];
     size_t prefix_len;
     unsigned long long ts = now_epoch_ms();
 
     (void)mkdir(MAESTRO_HOME, 0700);
+    lock_fd = open(MAESTRO_POLICY_LOCK, O_CREAT | O_RDWR, 0600);
+    if (lock_fd >= 0) {
+        (void)flock(lock_fd, LOCK_EX);
+    }
+
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%ld", MAESTRO_POLICY_FILE, (long)getpid());
     snprintf(prefix, sizeof(prefix), "%u=", (unsigned int)target_uid);
     prefix_len = strlen(prefix);
+    saved_label[0] = '\0';
 
     out_fp = fopen(tmp_path, "w");
-    if (!out_fp) return;
+    if (!out_fp) {
+        if (lock_fd >= 0) {
+            (void)flock(lock_fd, LOCK_UN);
+            close(lock_fd);
+        }
+        return;
+    }
 
     in_fp = fopen(MAESTRO_POLICY_FILE, "r");
     if (in_fp != NULL) {
         while (fgets(line, sizeof(line), in_fp) != NULL) {
-            if (strncmp(line, prefix, prefix_len) == 0) continue;
+            if (strncmp(line, prefix, prefix_len) == 0) {
+                char *p1 = strchr(line + prefix_len, '|');
+                char *p2 = p1 ? strchr(p1 + 1, '|') : NULL;
+                char *p3 = p2 ? strchr(p2 + 1, '|') : NULL;
+                if (p3 != NULL) {
+                    strncpy(saved_label, p3 + 1, sizeof(saved_label) - 1);
+                    saved_label[sizeof(saved_label) - 1] = '\0';
+                    trim_line(saved_label);
+                }
+                continue;
+            }
             fputs(line, out_fp);
         }
         fclose(in_fp);
@@ -316,11 +342,16 @@ static void save_uid_policy(uid_t target_uid, const char *action, int remember) 
         fputs("0=allow|1|0|root\n", out_fp);
     }
 
-    fprintf(out_fp, "%u=%s|%d|%llu|\n", (unsigned int)target_uid, action, remember ? 1 : 0, ts);
+    fprintf(out_fp, "%u=%s|%d|%llu|%s\n", (unsigned int)target_uid, action, remember ? 1 : 0, ts, saved_label);
     fclose(out_fp);
     (void)chmod(tmp_path, 0600);
     (void)rename(tmp_path, MAESTRO_POLICY_FILE);
     (void)chmod(MAESTRO_POLICY_FILE, 0600);
+
+    if (lock_fd >= 0) {
+        (void)flock(lock_fd, LOCK_UN);
+        close(lock_fd);
+    }
 }
 
 static void append_request_log(uid_t caller_uid, int granted, const char *cmd) {
@@ -346,12 +377,25 @@ static void launch_prompt_ui(const char *req_id, uid_t caller_uid, const char *t
     snprintf(uid_str, sizeof(uid_str), "%u", (unsigned int)caller_uid);
     pid = fork();
     if (pid == 0) {
-        int devnull = open("/dev/null", O_RDWR);
+        int devnull = open("/dev/null", O_RDONLY);
+        int logfd;
         if (devnull >= 0) {
             (void)dup2(devnull, STDIN_FILENO);
-            (void)dup2(devnull, STDOUT_FILENO);
-            (void)dup2(devnull, STDERR_FILENO);
             if (devnull > 2) close(devnull);
+        }
+        (void)mkdir(MAESTRO_HOME "/logs", 0700);
+        logfd = open(MAESTRO_HOME "/logs/maestrod.log", O_WRONLY | O_CREAT | O_APPEND, 0600);
+        if (logfd >= 0) {
+            (void)dup2(logfd, STDOUT_FILENO);
+            (void)dup2(logfd, STDERR_FILENO);
+            if (logfd > 2) close(logfd);
+        } else {
+            int dnout = open("/dev/null", O_WRONLY);
+            if (dnout >= 0) {
+                (void)dup2(dnout, STDOUT_FILENO);
+                (void)dup2(dnout, STDERR_FILENO);
+                if (dnout > 2) close(dnout);
+            }
         }
         (void)setgid(0);
         (void)setuid(0);
@@ -360,16 +404,25 @@ static void launch_prompt_ui(const char *req_id, uid_t caller_uid, const char *t
             "start",
             "--user", "0",
             "-n", MAESTRO_APP_COMPONENT,
-            "-f", "0x10008000", /* FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK */
+            "-f", "0x10000000", /* FLAG_ACTIVITY_NEW_TASK (preserve active prompt dialog) */
             "--es", "req_id", req_id,
             "--ei", "caller_uid", uid_str,
             "--es", "token", token,
             (char *)NULL
         );
+        fprintf(stderr, "maestrod: execl(/system/bin/am) failed errno=%d\n", errno);
         _exit(127);
     } else if (pid > 0) {
         int st = 0;
         (void)waitpid(pid, &st, 0);
+        if (WIFEXITED(st) && WEXITSTATUS(st) != 0) {
+            FILE *lf = fopen(MAESTRO_HOME "/logs/maestrod.log", "a");
+            if (lf != NULL) {
+                fprintf(lf, "maestrod: am start failed exit=%d req=%s uid=%u\n",
+                        WEXITSTATUS(st), req_id, (unsigned int)caller_uid);
+                fclose(lf);
+            }
+        }
     }
 }
 
@@ -470,11 +523,18 @@ static void handle_decide_msg(int client_fd, uid_t peer_uid, const char *payload
     }
 
     snprintf(dec_path, sizeof(dec_path), "%s/%s.dec", MAESTRO_PROMPTS_DIR, req_id);
-    fp = fopen(dec_path, "w");
-    if (fp != NULL) {
-        fprintf(fp, "%s\n", action);
-        fclose(fp);
-        (void)chmod(dec_path, 0600);
+    {
+        char dec_tmp[288];
+        snprintf(dec_tmp, sizeof(dec_tmp), "%s.tmp.%ld", dec_path, (long)getpid());
+        fp = fopen(dec_tmp, "w");
+        if (fp != NULL) {
+            fprintf(fp, "%s\n", action);
+            fclose(fp);
+            (void)chmod(dec_tmp, 0600);
+            if (rename(dec_tmp, dec_path) != 0) {
+                (void)unlink(dec_tmp);
+            }
+        }
     }
     (void)send_frame(client_fd, MSG_STDOUT, "OK\n", 3U);
     (void)send_exit_code(client_fd, 0);
@@ -522,7 +582,14 @@ static void exec_and_stream(int client_fd, const char *cmd) {
     pid_t pid;
     int exit_code = 1;
 
-    if (pipe(out_pipe) != 0 || pipe(err_pipe) != 0) {
+    if (pipe(out_pipe) != 0) {
+        (void)send_stderr_str(client_fd, "maestro-su: pipe failed\n");
+        (void)send_exit_code(client_fd, 1);
+        return;
+    }
+    if (pipe(err_pipe) != 0) {
+        close(out_pipe[0]);
+        close(out_pipe[1]);
         (void)send_stderr_str(client_fd, "maestro-su: pipe failed\n");
         (void)send_exit_code(client_fd, 1);
         return;
@@ -803,35 +870,73 @@ static int is_daemon_online(void) {
     return ok;
 }
 
-static int run_takeover_check(void) {
-    char sbin_link[PATH_MAX];
+static int check_su_path_is_maestro(const char *path, char *out_target, size_t out_sz) {
     char resolved[PATH_MAX];
+    struct stat st_cand;
+    struct stat st_bin;
     ssize_t n;
-    int daemon_ok = is_daemon_online();
-    int sbin_is_maestro = 0;
-    int boot_ok = (access(MAESTRO_BOOT_SCRIPT, X_OK) == 0 || access(MAESTRO_POSTFS_SCRIPT, X_OK) == 0) ? 1 : 0;
-    char mgr_uid_buf[64];
 
-    memset(sbin_link, 0, sizeof(sbin_link));
+    if (out_target != NULL && out_sz > 0) {
+        out_target[0] = '\0';
+    }
     memset(resolved, 0, sizeof(resolved));
-    n = readlink("/sbin/su", sbin_link, sizeof(sbin_link) - 1);
+    n = readlink(path, resolved, sizeof(resolved) - 1);
     if (n > 0) {
-        sbin_link[n] = '\0';
-        if (strstr(sbin_link, "maestro-su") != NULL) sbin_is_maestro = 1;
-    } else if (realpath("/sbin/su", resolved) != NULL) {
-        strncpy(sbin_link, resolved, sizeof(sbin_link) - 1);
-        if (strstr(resolved, "maestro-su") != NULL) sbin_is_maestro = 1;
+        resolved[n] = '\0';
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, resolved, out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
+        if (strstr(resolved, "maestro-su") != NULL) return 1;
+    } else if (realpath(path, resolved) != NULL) {
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, resolved, out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
+        if (strstr(resolved, "maestro-su") != NULL) return 1;
     } else {
-        strncpy(sbin_link, "missing", sizeof(sbin_link) - 1);
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, "missing", out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
     }
 
-    if (!sbin_is_maestro) {
-        struct stat st_sbin;
-        struct stat st_bin;
-        if (stat("/sbin/su", &st_sbin) == 0 && stat(MAESTRO_BIN_PATH, &st_bin) == 0 &&
-            st_sbin.st_dev == st_bin.st_dev && st_sbin.st_ino == st_bin.st_ino) {
-            sbin_is_maestro = 1;
-            strncpy(sbin_link, MAESTRO_BIN_PATH " (bind)", sizeof(sbin_link) - 1);
+    if (stat(path, &st_cand) == 0 && stat(MAESTRO_BIN_PATH, &st_bin) == 0 &&
+        st_cand.st_dev == st_bin.st_dev && st_cand.st_ino == st_bin.st_ino) {
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, MAESTRO_BIN_PATH " (bind)", out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int run_takeover_check(void) {
+    char sbin_link[PATH_MAX];
+    char path_link[PATH_MAX];
+    int daemon_ok = is_daemon_online();
+    int sbin_is_maestro = 0;
+    int path_is_maestro = 0;
+    int boot_ok = (access(MAESTRO_BOOT_SCRIPT, X_OK) == 0 || access(MAESTRO_POSTFS_SCRIPT, X_OK) == 0) ? 1 : 0;
+    char mgr_uid_buf[64];
+    const char *path_candidates[] = { "/system/xbin/su", "/system/bin/su", "/su/bin/su", NULL };
+    int idx;
+
+    memset(sbin_link, 0, sizeof(sbin_link));
+    memset(path_link, 0, sizeof(path_link));
+    sbin_is_maestro = check_su_path_is_maestro("/sbin/su", sbin_link, sizeof(sbin_link));
+
+    strncpy(path_link, "missing", sizeof(path_link) - 1);
+    for (idx = 0; path_candidates[idx] != NULL; idx++) {
+        char tmp_tgt[PATH_MAX];
+        if (check_su_path_is_maestro(path_candidates[idx], tmp_tgt, sizeof(tmp_tgt))) {
+            path_is_maestro = 1;
+            snprintf(path_link, sizeof(path_link), "%s -> %s", path_candidates[idx], tmp_tgt);
+            break;
+        }
+        if (strcmp(path_link, "missing") == 0 && strcmp(tmp_tgt, "missing") != 0) {
+            snprintf(path_link, sizeof(path_link), "%s -> %s", path_candidates[idx], tmp_tgt);
         }
     }
 
@@ -843,9 +948,11 @@ static int run_takeover_check(void) {
     printf("maestrod_online=%d\n", daemon_ok);
     printf("sbin_su_target=%s\n", sbin_link);
     printf("sbin_su_is_maestro=%d\n", sbin_is_maestro);
+    printf("path_su_target=%s\n", path_link);
+    printf("path_su_is_maestro=%d\n", path_is_maestro);
     printf("boot_script_installed=%d\n", boot_ok);
     printf("manager_uid=%s\n", mgr_uid_buf);
-    printf("takeover_active=%d\n", (daemon_ok && sbin_is_maestro) ? 1 : 0);
+    printf("takeover_active=%d\n", (daemon_ok && (sbin_is_maestro || path_is_maestro)) ? 1 : 0);
     return 0;
 }
 
@@ -870,6 +977,11 @@ int main(int argc, char **argv) {
     const char *cmd_arg = NULL;
 
     if (argc < 2) {
+        const char *prog = strrchr(argv[0], '/');
+        prog = prog ? (prog + 1) : argv[0];
+        if (strcmp(prog, "maestrod") == 0) {
+            return run_daemon();
+        }
         char stdin_buf[MAESTRO_MAX_CMD];
         if (!isatty(STDIN_FILENO) && read_stdin_cmd(stdin_buf, sizeof(stdin_buf)) == 0) {
             return run_client(stdin_buf, 0);

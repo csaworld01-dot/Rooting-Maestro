@@ -870,35 +870,73 @@ static int is_daemon_online(void) {
     return ok;
 }
 
-static int run_takeover_check(void) {
-    char sbin_link[PATH_MAX];
+static int check_su_path_is_maestro(const char *path, char *out_target, size_t out_sz) {
     char resolved[PATH_MAX];
+    struct stat st_cand;
+    struct stat st_bin;
     ssize_t n;
-    int daemon_ok = is_daemon_online();
-    int sbin_is_maestro = 0;
-    int boot_ok = (access(MAESTRO_BOOT_SCRIPT, X_OK) == 0 || access(MAESTRO_POSTFS_SCRIPT, X_OK) == 0) ? 1 : 0;
-    char mgr_uid_buf[64];
 
-    memset(sbin_link, 0, sizeof(sbin_link));
+    if (out_target != NULL && out_sz > 0) {
+        out_target[0] = '\0';
+    }
     memset(resolved, 0, sizeof(resolved));
-    n = readlink("/sbin/su", sbin_link, sizeof(sbin_link) - 1);
+    n = readlink(path, resolved, sizeof(resolved) - 1);
     if (n > 0) {
-        sbin_link[n] = '\0';
-        if (strstr(sbin_link, "maestro-su") != NULL) sbin_is_maestro = 1;
-    } else if (realpath("/sbin/su", resolved) != NULL) {
-        strncpy(sbin_link, resolved, sizeof(sbin_link) - 1);
-        if (strstr(resolved, "maestro-su") != NULL) sbin_is_maestro = 1;
+        resolved[n] = '\0';
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, resolved, out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
+        if (strstr(resolved, "maestro-su") != NULL) return 1;
+    } else if (realpath(path, resolved) != NULL) {
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, resolved, out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
+        if (strstr(resolved, "maestro-su") != NULL) return 1;
     } else {
-        strncpy(sbin_link, "missing", sizeof(sbin_link) - 1);
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, "missing", out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
     }
 
-    if (!sbin_is_maestro) {
-        struct stat st_sbin;
-        struct stat st_bin;
-        if (stat("/sbin/su", &st_sbin) == 0 && stat(MAESTRO_BIN_PATH, &st_bin) == 0 &&
-            st_sbin.st_dev == st_bin.st_dev && st_sbin.st_ino == st_bin.st_ino) {
-            sbin_is_maestro = 1;
-            strncpy(sbin_link, MAESTRO_BIN_PATH " (bind)", sizeof(sbin_link) - 1);
+    if (stat(path, &st_cand) == 0 && stat(MAESTRO_BIN_PATH, &st_bin) == 0 &&
+        st_cand.st_dev == st_bin.st_dev && st_cand.st_ino == st_bin.st_ino) {
+        if (out_target != NULL && out_sz > 0) {
+            strncpy(out_target, MAESTRO_BIN_PATH " (bind)", out_sz - 1);
+            out_target[out_sz - 1] = '\0';
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int run_takeover_check(void) {
+    char sbin_link[PATH_MAX];
+    char path_link[PATH_MAX];
+    int daemon_ok = is_daemon_online();
+    int sbin_is_maestro = 0;
+    int path_is_maestro = 0;
+    int boot_ok = (access(MAESTRO_BOOT_SCRIPT, X_OK) == 0 || access(MAESTRO_POSTFS_SCRIPT, X_OK) == 0) ? 1 : 0;
+    char mgr_uid_buf[64];
+    const char *path_candidates[] = { "/system/xbin/su", "/system/bin/su", "/su/bin/su", NULL };
+    int idx;
+
+    memset(sbin_link, 0, sizeof(sbin_link));
+    memset(path_link, 0, sizeof(path_link));
+    sbin_is_maestro = check_su_path_is_maestro("/sbin/su", sbin_link, sizeof(sbin_link));
+
+    strncpy(path_link, "missing", sizeof(path_link) - 1);
+    for (idx = 0; path_candidates[idx] != NULL; idx++) {
+        char tmp_tgt[PATH_MAX];
+        if (check_su_path_is_maestro(path_candidates[idx], tmp_tgt, sizeof(tmp_tgt))) {
+            path_is_maestro = 1;
+            snprintf(path_link, sizeof(path_link), "%s -> %s", path_candidates[idx], tmp_tgt);
+            break;
+        }
+        if (strcmp(path_link, "missing") == 0 && strcmp(tmp_tgt, "missing") != 0) {
+            snprintf(path_link, sizeof(path_link), "%s -> %s", path_candidates[idx], tmp_tgt);
         }
     }
 
@@ -910,9 +948,11 @@ static int run_takeover_check(void) {
     printf("maestrod_online=%d\n", daemon_ok);
     printf("sbin_su_target=%s\n", sbin_link);
     printf("sbin_su_is_maestro=%d\n", sbin_is_maestro);
+    printf("path_su_target=%s\n", path_link);
+    printf("path_su_is_maestro=%d\n", path_is_maestro);
     printf("boot_script_installed=%d\n", boot_ok);
     printf("manager_uid=%s\n", mgr_uid_buf);
-    printf("takeover_active=%d\n", (daemon_ok && sbin_is_maestro) ? 1 : 0);
+    printf("takeover_active=%d\n", (daemon_ok && (sbin_is_maestro || path_is_maestro)) ? 1 : 0);
     return 0;
 }
 
@@ -937,6 +977,11 @@ int main(int argc, char **argv) {
     const char *cmd_arg = NULL;
 
     if (argc < 2) {
+        const char *prog = strrchr(argv[0], '/');
+        prog = prog ? (prog + 1) : argv[0];
+        if (strcmp(prog, "maestrod") == 0) {
+            return run_daemon();
+        }
         char stdin_buf[MAESTRO_MAX_CMD];
         if (!isatty(STDIN_FILENO) && read_stdin_cmd(stdin_buf, sizeof(stdin_buf)) == 0) {
             return run_client(stdin_buf, 0);

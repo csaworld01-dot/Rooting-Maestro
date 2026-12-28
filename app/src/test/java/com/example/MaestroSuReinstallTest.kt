@@ -4,8 +4,13 @@ import com.example.data.model.MaestroSuBundleInfo
 import com.example.data.model.MaestroSuInstallHealth
 import com.example.data.model.RootAccessState
 import com.example.data.model.RootStatusLevel
+import com.example.data.repository.MaestroSuAbiSelector
 import com.example.data.repository.MaestroSuReleaseInstaller
 import com.example.ui.screens.material.shouldShowMaestroReinstallButton
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -253,5 +258,109 @@ class MaestroSuReinstallTest {
         assertNull(emptyPages.match)
         assertEquals(3, emptyPages.releasesChecked)
         assertEquals(2, emptyPages.pagesChecked)
+    }
+
+    @Test
+    fun abiSelector_supportsAllFourAbisAndPrefersX86OverArmTranslation() {
+        assertEquals(
+            listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"),
+            MaestroSuAbiSelector.SUPPORTED_ABIS
+        )
+        assertTrue(MaestroSuAbiSelector.isX86Abi("x86"))
+        assertTrue(MaestroSuAbiSelector.isX86Abi("X86_64"))
+        assertFalse(MaestroSuAbiSelector.isX86Abi("arm64-v8a"))
+        assertFalse(MaestroSuAbiSelector.isX86Abi("armeabi-v7a"))
+
+        val allFour = listOf(
+            "maestro-su-arm64-v8a",
+            "maestro-su-armeabi-v7a",
+            "maestro-su-x86_64",
+            "maestro-su-x86"
+        )
+
+        // Android-x86 / PrimeOS host with Houdini ARM translation lists x86_64/x86 before ARM
+        val x86Host = listOf("x86_64", "x86", "arm64-v8a", "armeabi-v7a")
+        assertEquals("x86_64" to "maestro-su-x86_64", MaestroSuAbiSelector.selectBinaryForAbis(allFour, x86Host))
+
+        val x86OnlyHost = listOf("x86", "armeabi-v7a")
+        assertEquals("x86" to "maestro-su-x86", MaestroSuAbiSelector.selectBinaryForAbis(allFour, x86OnlyHost))
+
+        assertEquals("arm64-v8a" to "maestro-su-arm64-v8a", MaestroSuAbiSelector.selectBinaryForAbis(allFour, listOf("arm64-v8a", "armeabi-v7a")))
+        assertEquals("armeabi-v7a" to "maestro-su-armeabi-v7a", MaestroSuAbiSelector.selectBinaryForAbis(allFour, listOf("armeabi-v7a")))
+
+        // Matches maestrod-<abi> naming as well
+        assertEquals(
+            "x86" to "maestrod-x86",
+            MaestroSuAbiSelector.selectBinaryForAbis(listOf("maestrod-x86", "maestrod-arm64-v8a"), x86OnlyHost)
+        )
+
+        // Returns null when no compatible ABI binary is present
+        assertNull(MaestroSuAbiSelector.selectBinaryForAbis(listOf("maestro-su-arm64-v8a"), listOf("x86")))
+        assertNull(MaestroSuAbiSelector.selectBinaryForAbis(emptyList(), listOf("x86_64")))
+
+        // Normalization preserves host priority order and ignores unknown ABIs
+        assertEquals(
+            listOf("x86", "armeabi-v7a"),
+            MaestroSuAbiSelector.normalizePreferredAbis(listOf("mips", "X86", "x86", "armeabi-v7a", "riscv64"))
+        )
+    }
+
+    @Test
+    fun findMatchingReleaseAsset_matchesDirectX86AndX8664Assets() {
+        val json = """
+            [
+              {
+                "tag_name": "v1.3.8",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "maestro-su-arm64-v8a", "browser_download_url": "https://example.com/arm64" },
+                  { "name": "maestro-su-x86", "browser_download_url": "https://example.com/x86" },
+                  { "name": "maestrod-x86_64", "browser_download_url": "https://example.com/d-x86_64" }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val x86Match = MaestroSuReleaseInstaller.findMatchingReleaseAsset(json, listOf("x86", "armeabi-v7a", "arm64-v8a"))
+        assertNotNull(x86Match)
+        assertFalse(x86Match!!.isZipArchive)
+        assertEquals("x86", x86Match.matchedAbi)
+        assertEquals("maestro-su-x86", x86Match.assetName)
+
+        val x8664Match = MaestroSuReleaseInstaller.findMatchingReleaseAsset(json, listOf("x86_64", "arm64-v8a"))
+        assertNotNull(x8664Match)
+        assertFalse(x8664Match!!.isZipArchive)
+        assertEquals("x86_64", x8664Match.matchedAbi)
+        assertEquals("maestrod-x86_64", x8664Match.assetName)
+    }
+
+    @Test
+    fun extractAbiBinaryFromZip_selectsExactHostAbiAndReturnsNullOnMismatch() {
+        val arm64Bytes = byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 64)
+        val x86Bytes = byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 86)
+
+        val zipOut = ByteArrayOutputStream()
+        ZipOutputStream(zipOut).use { zos ->
+            zos.putNextEntry(ZipEntry("bin/maestro-su-arm64-v8a"))
+            zos.write(arm64Bytes)
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("bin/maestro-su-x86"))
+            zos.write(x86Bytes)
+            zos.closeEntry()
+        }
+        val zipBytes = zipOut.toByteArray()
+
+        val selectedX86 = MaestroSuReleaseInstaller.extractAbiBinaryFromZip(zipBytes, listOf("x86", "arm64-v8a"))
+        assertNotNull(selectedX86)
+        assertEquals("maestro-su-x86", selectedX86!!.first)
+        assertArrayEquals(x86Bytes, selectedX86.second)
+
+        val selectedArm = MaestroSuReleaseInstaller.extractAbiBinaryFromZip(zipBytes, listOf("arm64-v8a"))
+        assertNotNull(selectedArm)
+        assertEquals("maestro-su-arm64-v8a", selectedArm!!.first)
+        assertArrayEquals(arm64Bytes, selectedArm.second)
+
+        assertNull(MaestroSuReleaseInstaller.extractAbiBinaryFromZip(zipBytes, listOf("x86_64")))
     }
 }

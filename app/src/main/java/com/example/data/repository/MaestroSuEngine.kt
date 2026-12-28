@@ -136,8 +136,9 @@ class MaestroSuEngine(private val context: Context) {
         val cBytes = readAssetBytes("maestro_su/maestro_su.c")
         val shBytes = readAssetBytes("maestro_su/install_maestro_su.sh")
         val envExists = runCatching { File(MAESTRO_HOME).exists() }.getOrDefault(false)
-        val matchedAsset = findMatchingBinaryAsset()
-        val deviceAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
+        val preferredAbis = MaestroSuAbiSelector.normalizePreferredAbis(Build.SUPPORTED_ABIS.toList())
+        val matched = findMatchingBinaryAsset(preferredAbis)
+        val deviceAbi = preferredAbis.firstOrNull().orEmpty().ifBlank { "unknown" }
         val binOnDevice = MAESTRO_SU_PATHS.any { p -> runCatching { File(p).exists() }.getOrDefault(false) }
         MaestroSuBundleInfo(
             version = MAESTRO_VERSION,
@@ -148,19 +149,17 @@ class MaestroSuEngine(private val context: Context) {
             installScriptSha256 = sha256(shBytes),
             environmentBootstrapped = envExists,
             deviceAbi = deviceAbi,
-            binaryAssetName = matchedAsset,
-            binaryBundled = matchedAsset != null,
+            binaryAssetName = matched,
+            binaryBundled = matched != null,
             binaryInstalledOnDevice = binOnDevice
         )
     }
 
-    private fun findMatchingBinaryAsset(): String? {
+    private fun findMatchingBinaryAsset(
+        preferredAbis: List<String> = Build.SUPPORTED_ABIS.toList()
+    ): String? {
         val assetFiles = runCatching { context.assets.list("maestro_su")?.toSet().orEmpty() }.getOrDefault(emptySet())
-        for (abi in Build.SUPPORTED_ABIS) {
-            val candidate = "maestro-su-$abi"
-            if (candidate in assetFiles) return candidate
-        }
-        return null
+        return MaestroSuAbiSelector.selectBinaryForAbis(assetFiles, preferredAbis)?.second
     }
 
     suspend fun readAssetText(assetPath: String): String = withContext(Dispatchers.IO) {

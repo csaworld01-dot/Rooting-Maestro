@@ -138,7 +138,7 @@ internal fun MaestroSuEngineCard(
                     isTakeoverActive -> "Running Maestro-su via abstract socket @${bundle?.socketName ?: "maestro_su_daemon"}. /sbin/su routes to maestro-su and prompts open in Maestro first."
                     isMagiskActive && isRooted -> "WARNING: Still on Magisk's Superuser. Run Bootstrap & Take Over SU below to start maestrod first, route /sbin/su to maestro-su, and mask Magisk's su handler."
                     isMagiskActive -> "WARNING: Still on Magisk's Superuser, and root access is currently denied. Open Magisk → Superuser to enable Rooting Maestro (if previously denied), then tap Check / Request Root Access above."
-                    else -> "Rooting Maestro ships its own standalone C11 maestro-su client & maestrod socket daemon (using SO_PEERCRED & /data/adb/maestro/policies.conf). GitHub Actions compiles arm64-v8a & armeabi-v7a ELF binaries via NDK."
+                    else -> "Rooting Maestro ships its own standalone C11 maestro-su client & maestrod socket daemon (using SO_PEERCRED & /data/adb/maestro/policies.conf). GitHub Actions compiles x86, x86_64, armeabi-v7a & arm64-v8a ELF binaries via NDK."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isMagiskActive) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant

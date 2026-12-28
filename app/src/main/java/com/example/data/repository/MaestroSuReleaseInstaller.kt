@@ -121,7 +121,7 @@ object MaestroSuReleaseInstaller {
         preferredAbis: List<String>
     ): MaestroReleaseAssetMatch? {
         val arr = runCatching { JSONArray(releasesJson) }.getOrNull() ?: return null
-        val supportedAbis = preferredAbis.filter { it.isNotBlank() }.ifEmpty { listOf("arm64-v8a", "armeabi-v7a") }
+        val supportedAbis = MaestroSuAbiSelector.normalizePreferredAbis(preferredAbis)
 
         for (i in 0 until arr.length()) {
             val rel = arr.optJSONObject(i) ?: continue
@@ -133,7 +133,7 @@ object MaestroSuReleaseInstaller {
             var sumsUrl: String? = null
             var zipName: String? = null
             var zipUrl: String? = null
-            val directByAbi = linkedMapOf<String, Pair<String, String>>()
+            val directByName = linkedMapOf<String, String>()
 
             for (j in 0 until assets.length()) {
                 val asset = assets.optJSONObject(j) ?: continue
@@ -153,22 +153,21 @@ object MaestroSuReleaseInstaller {
                             zipUrl = url
                         }
                     }
-                    lower.startsWith("maestro-su-") && !lower.endsWith(".zip") -> {
-                        val abi = name.removePrefix("maestro-su-")
-                        directByAbi[abi] = name to url
+                    (lower.startsWith("maestro-su-") || lower.startsWith("maestrod-")) && !lower.endsWith(".zip") -> {
+                        directByName[name] = url
                     }
                 }
             }
 
-            // 1. Prefer direct ABI-matched binary asset.
-            for (abi in supportedAbis) {
-                val match = directByAbi[abi]
-                if (match != null) {
+            // 1. Prefer direct ABI-matched binary asset in Build.SUPPORTED_ABIS priority order.
+            MaestroSuAbiSelector.selectBinaryForAbis(directByName.keys, supportedAbis)?.let { (abi, assetName) ->
+                val url = directByName[assetName]
+                if (url != null) {
                     return MaestroReleaseAssetMatch(
                         releaseTag = tag,
                         isPrerelease = isPre,
-                        assetName = match.first,
-                        downloadUrl = match.second,
+                        assetName = assetName,
+                        downloadUrl = url,
                         isZipArchive = false,
                         matchedAbi = abi,
                         sha256SumsUrl = sumsUrl
@@ -389,14 +388,15 @@ object MaestroSuReleaseInstaller {
         return out.toByteArray()
     }
 
-    private fun extractAbiBinaryFromZip(zipBytes: ByteArray, preferredAbis: List<String>): Pair<String, ByteArray>? {
+    internal fun extractAbiBinaryFromZip(zipBytes: ByteArray, preferredAbis: List<String>): Pair<String, ByteArray>? {
         val entries = linkedMapOf<String, ByteArray>()
         runCatching {
             ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
                 while (true) {
                     val entry = zis.nextEntry ?: break
                     val baseName = entry.name.substringAfterLast('/')
-                    if (!entry.isDirectory && baseName.startsWith("maestro-su-")) {
+                    val lower = baseName.lowercase()
+                    if (!entry.isDirectory && (lower.startsWith("maestro-su-") || lower.startsWith("maestrod-"))) {
                         val bytes = runCatching { readBoundedBytes(zis, MAX_DOWNLOAD_BYTES) }.getOrNull()
                         if (bytes != null) {
                             entries[baseName] = bytes
@@ -406,11 +406,9 @@ object MaestroSuReleaseInstaller {
                 }
             }
         }
-        for (abi in preferredAbis) {
-            val key = "maestro-su-$abi"
-            entries[key]?.let { return key to it }
-        }
-        return null
+        val selected = MaestroSuAbiSelector.selectBinaryForAbis(entries.keys, preferredAbis) ?: return null
+        val bytes = entries[selected.second] ?: return null
+        return selected.second to bytes
     }
 
     private fun httpGetBytes(urlStr: String, accept: String): Result<ByteArray> = runCatching {

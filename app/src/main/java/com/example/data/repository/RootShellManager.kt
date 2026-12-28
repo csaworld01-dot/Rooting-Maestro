@@ -143,10 +143,19 @@ class RootShellManager(private val context: Context) {
         } else emptyMap()
         val sbinSuIsMaestro = sbinSuVer.contains("maestro-su", ignoreCase = true) ||
             takeoverInfo["sbin_su_is_maestro"] == "1"
-        val sbinSuTarget = takeoverInfo["sbin_su_target"].orEmpty()
+        val pathSuIsMaestro = takeoverInfo["path_su_is_maestro"] == "1"
+        val sbinSuTarget = takeoverInfo["sbin_su_target"].orEmpty().ifBlank {
+            takeoverInfo["path_su_target"].orEmpty()
+        }
         val bootHookInstalled = takeoverInfo["boot_script_installed"] == "1" ||
             runCatching { File("/data/adb/service.d/00-maestro-takeover.sh").exists() }.getOrDefault(false)
-        val takeoverActive = daemonOnline && sbinSuIsMaestro
+        val takeoverActive = daemonOnline && (sbinSuIsMaestro || pathSuIsMaestro)
+        val resolvedMaestroSuPath = listOf("/sbin/su", "/system/xbin/su", "/system/bin/su", "/su/bin/su")
+            .firstOrNull { candidate ->
+                runCatching { File(candidate).exists() }.getOrDefault(false) &&
+                    ((candidate == "/sbin/su" && sbinSuIsMaestro) ||
+                        (candidate != "/sbin/su" && pathSuIsMaestro))
+            } ?: maestroPath
         val magiskBinaryPresent = runCatching {
             File("/sbin/magisk").exists() || File("/data/adb/magisk").exists()
         }.getOrDefault(false)
@@ -172,13 +181,13 @@ class RootShellManager(private val context: Context) {
                 }.getOrDefault("").ifBlank { selinux }
                 return@withContext RootAccessState(
                     status = RootStatusLevel.GRANTED,
-                    suPathFound = "/sbin/su",
+                    suPathFound = resolvedMaestroSuPath ?: maestroPath,
                     providerName = "maestro-su",
                     providerVersion = mVer,
                     isStandaloneMaestroSu = true,
                     maestroDaemonOnline = true,
                     sbinSuTarget = sbinSuTarget.ifBlank { maestroPath },
-                    sbinSuIsMaestro = true,
+                    sbinSuIsMaestro = sbinSuIsMaestro || pathSuIsMaestro,
                     defaultSuVersion = sbinSuVer.ifBlank { mVer },
                     bootTakeoverInstalled = bootHookInstalled,
                     takeoverActive = true,
