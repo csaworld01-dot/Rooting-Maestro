@@ -61,8 +61,11 @@ import com.example.data.repository.LineageLookupService
 import com.example.data.repository.MaestroSuEngine
 import com.example.data.repository.MaestroSuReleaseInstaller
 import com.example.data.repository.ModuleStoreService
+import com.example.data.model.ShellExecutionBackend
+import com.example.data.model.ShizukuAccessState
 import com.example.data.repository.PartitionVaultManager
 import com.example.data.repository.RootShellManager
+import com.example.data.repository.ShizukuShellManager
 import com.example.data.repository.WebLookupService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -124,6 +127,8 @@ data class MaestroUiState(
     val shellHistory: List<ShellHistoryEntry> = emptyList(),
     val shellRunning: Boolean = false,
     val shellRunAsRoot: Boolean = true,
+    val shellBackend: ShellExecutionBackend = ShellExecutionBackend.AUTO,
+    val shizukuState: ShizukuAccessState = ShizukuAccessState(),
     val moduleZipState: ModuleZipState = ModuleZipState.Idle,
     val unrootRunning: Boolean = false,
     val unrootOutput: String? = null,
@@ -197,6 +202,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private val bootImageAnalyzer = BootImageAnalyzer(application.applicationContext)
     private val rootShellManager = RootShellManager(application.applicationContext)
     private val maestroSuEngine = MaestroSuEngine(application.applicationContext)
+    private val shizukuShellManager = ShizukuShellManager(application.applicationContext)
 
     private val initialReport = deviceInfoProvider.inspectDevice()
     private val initialMatch = ExactFileMatcher.match(initialReport, RootEngine.MAGISK)
@@ -213,9 +219,13 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     val events: SharedFlow<MaestroUiEvent> = _events.asSharedFlow()
 
     init {
+        shizukuShellManager.registerListeners {
+            refreshShizukuStatus()
+        }
         viewModelScope.launch {
             val info = maestroSuEngine.inspectBundledAssets()
-            _uiState.update { it.copy(maestroBundleInfo = info) }
+            val shizuku = withContext(Dispatchers.IO) { shizukuShellManager.inspectStatus() }
+            _uiState.update { it.copy(maestroBundleInfo = info, shizukuState = shizuku) }
         }
         viewModelScope.launch {
             preferences.settingsFlow.collect { stored ->
@@ -427,6 +437,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             LifeSaverSection.API_COMPAT,
             LifeSaverSection.SYSTEM_SNAPSHOT,
             LifeSaverSection.APP_AUDITOR -> Unit
+            LifeSaverSection.FILE_MANAGER -> refreshShizukuStatus()
             LifeSaverSection.BOOTLOOP_STOPPER -> {
                 if (_uiState.value.rootAccess.status == RootStatusLevel.GRANTED) {
                     inspectBootloopStopper()
@@ -719,7 +730,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             BiosScreen.SU_CONFLICT_DOCTOR,
             BiosScreen.API_COMPAT,
             BiosScreen.SYSTEM_SNAPSHOT,
-            BiosScreen.APP_AUDITOR -> {
+            BiosScreen.APP_AUDITOR,
+            BiosScreen.FILE_MANAGER -> {
                 _uiState.update { it.copy(activeBiosScreen = BiosScreen.LIFE_SAVER_MENU) }
                 true
             }
@@ -1347,22 +1359,111 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setShellRunAsRoot(asRoot: Boolean) {
-        _uiState.update { it.copy(shellRunAsRoot = asRoot) }
+        _uiState.update {
+            it.copy(
+                shellRunAsRoot = asRoot,
+                shellBackend = if (asRoot) ShellExecutionBackend.ROOT else ShellExecutionBackend.USER
+            )
+        }
+    }
+
+    fun setShellBackend(backend: ShellExecutionBackend) {
+        _uiState.update {
+            it.copy(
+                shellBackend = backend,
+                shellRunAsRoot = backend == ShellExecutionBackend.ROOT
+            )
+        }
+    }
+
+    fun refreshShizukuStatus() {
+        viewModelScope.launch {
+            val fresh = withContext(Dispatchers.IO) { shizukuShellManager.inspectStatus() }
+            _uiState.update { it.copy(shizukuState = fresh) }
+        }
+    }
+
+    fun requestShizukuPermission() {
+        val result = shizukuShellManager.requestPermission()
+        result.fold(
+            onSuccess = { msg ->
+                viewModelScope.launch { _events.emit(MaestroUiEvent.ShowMessage(msg)) }
+                refreshShizukuStatus()
+            },
+            onFailure = { err ->
+                viewModelScope.launch {
+                    _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Shizuku unavailable"))
+                }
+            }
+        )
+    }
+
+    fun openShizukuApp() {
+        val ok = shizukuShellManager.openShizukuOrWebsite()
+        if (!ok) {
+            viewModelScope.launch {
+                _events.emit(MaestroUiEvent.ShowMessage("Could not launch Shizuku or browser."))
+            }
+        }
+    }
+
+    fun openFileManagerInMaterial() {
+        _uiState.update {
+            it.copy(
+                activeMaterialTab = MaterialTab.FINDER,
+                lifeSaverSection = LifeSaverSection.FILE_MANAGER
+            )
+        }
+        refreshShizukuStatus()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        shizukuShellManager.unregisterListeners()
     }
 
     fun runShellCommand(command: String) {
         val trimmed = command.trim()
         if (trimmed.isEmpty() || _uiState.value.shellRunning) return
-        val access = _uiState.value.rootAccess
-        val useRoot = _uiState.value.shellRunAsRoot && access.status == RootStatusLevel.GRANTED
+        val stateNow = _uiState.value
+        val access = stateNow.rootAccess
+        val shizuku = stateNow.shizukuState
+        val resolvedBackend = when (stateNow.shellBackend) {
+            ShellExecutionBackend.AUTO -> when {
+                access.status == RootStatusLevel.GRANTED -> ShellExecutionBackend.ROOT
+                shizuku.isReady -> ShellExecutionBackend.SHIZUKU
+                else -> ShellExecutionBackend.USER
+            }
+            ShellExecutionBackend.ROOT -> if (access.status == RootStatusLevel.GRANTED) ShellExecutionBackend.ROOT else ShellExecutionBackend.USER
+            ShellExecutionBackend.SHIZUKU -> if (shizuku.isReady) ShellExecutionBackend.SHIZUKU else ShellExecutionBackend.USER
+            ShellExecutionBackend.USER -> ShellExecutionBackend.USER
+        }
         _uiState.update { it.copy(shellRunning = true) }
         viewModelScope.launch {
-            val entry = rootShellManager.executeCommand(
-                command = trimmed,
-                asRoot = useRoot,
-                suPath = access.suPathFound,
-                legacySuEnabled = _uiState.value.legacySuEnabled
-            )
+            val entry = if (resolvedBackend == ShellExecutionBackend.SHIZUKU) {
+                val startMs = System.currentTimeMillis()
+                val out = shizukuShellManager.execute(trimmed, timeoutSec = 20L)
+                val dur = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                ShellHistoryEntry(
+                    id = System.nanoTime(),
+                    command = trimmed,
+                    asRoot = shizuku.isRootBacked,
+                    exitCode = out.exitCode,
+                    stdout = out.stdout.trimEnd(),
+                    stderr = out.stderr.trimEnd(),
+                    durationMs = dur,
+                    backendLabel = if (shizuku.isRootBacked) "SHIZUKU (ROOT)" else "SHIZUKU"
+                )
+            } else {
+                val useRoot = resolvedBackend == ShellExecutionBackend.ROOT
+                val base = rootShellManager.executeCommand(
+                    command = trimmed,
+                    asRoot = useRoot,
+                    suPath = access.suPathFound,
+                    legacySuEnabled = stateNow.legacySuEnabled
+                )
+                base.copy(backendLabel = if (useRoot) "ROOT" else "SH")
+            }
             _uiState.update { state ->
                 state.copy(
                     shellRunning = false,

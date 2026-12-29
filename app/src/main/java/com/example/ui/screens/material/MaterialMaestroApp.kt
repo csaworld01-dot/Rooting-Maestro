@@ -132,6 +132,7 @@ fun MaterialMaestroApp(
                                     LifeSaverSection.API_COMPAT -> "API Compatibility"
                                     LifeSaverSection.SYSTEM_SNAPSHOT -> "System Snapshots"
                                     LifeSaverSection.APP_AUDITOR -> "App Auditor"
+                                    LifeSaverSection.FILE_MANAGER -> "File Manager"
                                 }
                                 MaterialTab.GUIDE -> "Systemless Guide"
                                 MaterialTab.LAB -> "Unnecessary Features"
@@ -301,7 +302,12 @@ fun MaterialMaestroApp(
                                 onInstallInspectedZip = viewModel::installInspectedModuleZip,
                                 onClearZipState = viewModel::clearModuleZipState,
                                 onOpenModuleStore = { viewModel.selectMaterialTab(MaterialTab.MODULES) },
-                                onCopyText = viewModel::copyCommand
+                                onCopyText = viewModel::copyCommand,
+                                onRefreshShizuku = viewModel::refreshShizukuStatus,
+                                onRequestShizuku = viewModel::requestShizukuPermission,
+                                onOpenShizukuApp = viewModel::openShizukuApp,
+                                onOpenFileManager = viewModel::openFileManagerInMaterial,
+                                onSelectShellBackend = viewModel::setShellBackend
                             )
                             MaterialTab.SUPERUSER -> MaterialSuperuserScreen(
                                 state = state,
@@ -350,7 +356,9 @@ fun MaterialMaestroApp(
                                 onUninstallBootloopStopper = viewModel::uninstallBootloopStopper,
                                 onOpenFastbootGuide = { viewModel.selectMaterialTab(MaterialTab.GUIDE) },
                                 onSetApiCapOverride = viewModel::setApiCapOverride,
-                                onRevokeSuPolicy = viewModel::updateSuperuserPolicy
+                                onRevokeSuPolicy = viewModel::updateSuperuserPolicy,
+                                onRefreshShizuku = viewModel::refreshShizukuStatus,
+                                onRequestShizuku = viewModel::requestShizukuPermission
                             )
                             MaterialTab.GUIDE -> MaterialGuideScreen(
                                 state = state,

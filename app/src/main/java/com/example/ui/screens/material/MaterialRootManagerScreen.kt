@@ -79,6 +79,7 @@ import com.example.data.model.ModuleZipInspection
 import com.example.data.model.ModuleZipState
 import com.example.data.model.PowerAction
 import com.example.data.model.RootStatusLevel
+import com.example.data.model.ShellExecutionBackend
 import com.example.data.model.ShellHistoryEntry
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.MaestroUiState
@@ -112,6 +113,11 @@ fun MaterialRootManagerScreen(
     onClearZipState: () -> Unit,
     onOpenModuleStore: () -> Unit,
     onCopyText: (String, String) -> Unit,
+    onRefreshShizuku: () -> Unit = {},
+    onRequestShizuku: () -> Unit = {},
+    onOpenShizukuApp: () -> Unit = {},
+    onOpenFileManager: () -> Unit = {},
+    onSelectShellBackend: (ShellExecutionBackend) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var sectionIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -265,6 +271,16 @@ fun MaterialRootManagerScreen(
                             onCheckRoot = onCheckRoot,
                             onRequestUnroot = { showUnrootConfirm = true },
                             onClearUnrootOutput = onClearUnrootOutput
+                        )
+                    }
+                    item {
+                        MaterialShizukuCard(
+                            shizuku = state.shizukuState,
+                            isRooted = isRooted,
+                            onRefresh = onRefreshShizuku,
+                            onRequestPermission = onRequestShizuku,
+                            onOpenShizuku = onOpenShizukuApp,
+                            onOpenFileManager = onOpenFileManager
                         )
                     }
                     item {
@@ -438,8 +454,12 @@ fun MaterialRootManagerScreen(
                             input = shellInput,
                             onInputChange = { shellInput = it },
                             isRooted = isRooted,
+                            shizukuReady = state.shizukuState.isReady,
+                            shizukuUid = state.shizukuState.serverUid,
+                            shellBackend = state.shellBackend,
                             runAsRoot = state.shellRunAsRoot,
                             running = state.shellRunning,
+                            onSelectBackend = onSelectShellBackend,
                             onToggleAsRoot = onToggleShellAsRoot,
                             onRun = { cmd ->
                                 onRunShellCommand(cmd)
@@ -469,8 +489,13 @@ fun MaterialRootManagerScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = if (isRooted) "Ready for live su -c commands"
-                                        else "Running in unprivileged shell (sh -c)",
+                                        text = when {
+                                            isRooted && state.shellBackend != ShellExecutionBackend.USER && state.shellBackend != ShellExecutionBackend.SHIZUKU ->
+                                                "Ready for live su -c commands"
+                                            state.shizukuState.isReady && state.shellBackend != ShellExecutionBackend.USER ->
+                                                "Ready for Shizuku shell (uid=${state.shizukuState.serverUid})"
+                                            else -> "Running in unprivileged shell (sh -c)"
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -1277,13 +1302,27 @@ private fun ShellRunnerCard(
     input: String,
     onInputChange: (String) -> Unit,
     isRooted: Boolean,
+    shizukuReady: Boolean,
+    shizukuUid: Int,
+    shellBackend: ShellExecutionBackend,
     runAsRoot: Boolean,
     running: Boolean,
+    onSelectBackend: (ShellExecutionBackend) -> Unit,
     onToggleAsRoot: (Boolean) -> Unit,
     onRun: (String) -> Unit,
     onClearHistory: () -> Unit,
     hasHistory: Boolean
 ) {
+    val activeLabel = when (shellBackend) {
+        ShellExecutionBackend.AUTO -> when {
+            isRooted -> "Root Shell (su -c)"
+            shizukuReady -> "Shizuku Shell (uid=$shizukuUid)"
+            else -> "User Shell (sh -c)"
+        }
+        ShellExecutionBackend.ROOT -> if (isRooted) "Root Shell (su -c)" else "User Shell (Root off)"
+        ShellExecutionBackend.SHIZUKU -> if (shizukuReady) "Shizuku Shell (uid=$shizukuUid)" else "User Shell (Shizuku off)"
+        ShellExecutionBackend.USER -> "User Shell (sh -c)"
+    }
     val presets = listOf(
         "id",
         "uname -a",
@@ -1315,7 +1354,7 @@ private fun ShellRunnerCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (isRooted && runAsRoot) "Root Shell (su -c)" else "User Shell (sh -c)",
+                        text = activeLabel,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1325,14 +1364,29 @@ private fun ShellRunnerCard(
                 }
             }
 
-            if (isRooted) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Execute as root (uid=0)", style = MaterialTheme.typography.bodySmall)
-                    Switch(checked = runAsRoot, onCheckedChange = onToggleAsRoot)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ShellExecutionBackend.entries.forEach { mode ->
+                    val available = when (mode) {
+                        ShellExecutionBackend.ROOT -> isRooted
+                        ShellExecutionBackend.SHIZUKU -> shizukuReady
+                        else -> true
+                    }
+                    FilterChip(
+                        selected = shellBackend == mode,
+                        onClick = { onSelectBackend(mode) },
+                        label = {
+                            Text(
+                                text = if (!available) "${mode.label} (off)" else mode.label,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        modifier = Modifier.testTag("shell_backend_${mode.name.lowercase()}")
+                    )
                 }
             }
 
@@ -1433,7 +1487,7 @@ private fun ShellHistoryCard(
                 }
             }
             Text(
-                text = "exit ${entry.exitCode} · ${entry.durationMs}ms",
+                text = "${entry.backendLabel} · exit ${entry.exitCode} · ${entry.durationMs}ms",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (ok) Color(0xFF10B981) else MaterialTheme.colorScheme.error
             )

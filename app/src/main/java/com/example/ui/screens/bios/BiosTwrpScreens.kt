@@ -50,6 +50,7 @@ fun BiosLifeSaverMenuScreen(
     onOpenApiCompat: () -> Unit = {},
     onOpenSystemSnapshot: () -> Unit = {},
     onOpenAppAuditor: () -> Unit = {},
+    onOpenFileManager: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -59,7 +60,7 @@ fun BiosLifeSaverMenuScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "LIFE SAVER MENU [15 TOOLS]",
+            title = "LIFE SAVER MENU [16 TOOLS]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -306,6 +307,22 @@ fun BiosLifeSaverMenuScreen(
                 )
                 Text(
                     text = "   Scans user apps for sensitive perms, debuggable/sideloaded flags & root grants.",
+                    style = BiosTextStyles.BodyCompact,
+                    color = AwardBiosColors.VgaCyan
+                )
+
+                BiosDoubleDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                BiosMenuItemRow(
+                    label = "16. Built-in File Manager",
+                    rightTag = "[FILES]",
+                    selected = false,
+                    onClick = onOpenFileManager,
+                    labelColor = AwardBiosColors.VgaGreen,
+                    modifier = Modifier.testTag("bios_lifesaver_file_manager")
+                )
+                Text(
+                    text = "   Browse, edit text, copy/move/chmod/delete via Root, Shizuku (non-root), or Local.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )

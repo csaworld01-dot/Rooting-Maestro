@@ -67,6 +67,10 @@ fun BiosRootManagerScreen(
     onClearZipState: () -> Unit = {},
     onOpenStore: () -> Unit,
     onCopyCommand: (String, String) -> Unit = { _, _ -> },
+    onRefreshShizuku: () -> Unit = {},
+    onRequestShizuku: () -> Unit = {},
+    onOpenShizukuApp: () -> Unit = {},
+    onOpenFileManager: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val access = state.rootAccess
@@ -130,6 +134,64 @@ fun BiosRootManagerScreen(
                     onClick = onCheckRoot,
                     testTag = "bios_check_root_button"
                 )
+
+                val shz = state.shizukuState
+                val shzClr = when {
+                    shz.isReady -> AwardBiosColors.VgaGreen
+                    shz.binderAlive -> AwardBiosColors.VgaYellow
+                    else -> AwardBiosColors.VgaCyan
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, shzClr)
+                        .background(AwardBiosColors.VgaDarkBlue)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "SHIZUKU : ${shz.badgeLabel} (NON-ROOT MODE)",
+                        style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                        color = shzClr
+                    )
+                    Text(
+                        text = shz.statusMessage,
+                        style = BiosTextStyles.BodyCompact,
+                        color = AwardBiosColors.VgaLightGray
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (shz.binderAlive && !shz.permissionGranted) {
+                            BiosActionBar(
+                                label = "[ GRANT SHIZUKU ]",
+                                highlight = true,
+                                onClick = onRequestShizuku,
+                                modifier = Modifier.weight(1f),
+                                testTag = "bios_shizuku_grant_btn"
+                            )
+                        } else {
+                            BiosActionBar(
+                                label = if (shz.installed) "[ OPEN SHIZUKU ]" else "[ GET SHIZUKU ]",
+                                highlight = false,
+                                onClick = onOpenShizukuApp,
+                                modifier = Modifier.weight(1f),
+                                testTag = "bios_shizuku_open_btn"
+                            )
+                        }
+                        BiosActionBar(
+                            label = "[ FILE MGR ]",
+                            highlight = false,
+                            onClick = onOpenFileManager,
+                            modifier = Modifier.weight(1f),
+                            testTag = "bios_open_file_mgr_btn"
+                        )
+                    }
+                    BiosActionBar(
+                        label = "[ REFRESH SHIZUKU ]",
+                        highlight = false,
+                        onClick = onRefreshShizuku,
+                        testTag = "bios_shizuku_refresh_btn"
+                    )
+                }
 
                 if (isRooted) {
                     if (!confirmUnroot) {

@@ -122,7 +122,11 @@ fun AwardBiosRootShell(
                         onInstallInspectedZip = viewModel::installInspectedModuleZip,
                         onClearZipState = viewModel::clearModuleZipState,
                         onOpenStore = { viewModel.navigateBios(BiosScreen.MODULE_STORE) },
-                        onCopyCommand = viewModel::copyCommand
+                        onCopyCommand = viewModel::copyCommand,
+                        onRefreshShizuku = viewModel::refreshShizukuStatus,
+                        onRequestShizuku = viewModel::requestShizukuPermission,
+                        onOpenShizukuApp = viewModel::openShizukuApp,
+                        onOpenFileManager = { viewModel.navigateBios(BiosScreen.FILE_MANAGER) }
                     )
                     BiosScreen.SUPERUSER -> BiosSuperuserScreen(
                         state = state,
@@ -159,7 +163,8 @@ fun AwardBiosRootShell(
                         onOpenSuConflictDoctor = { viewModel.navigateBios(BiosScreen.SU_CONFLICT_DOCTOR) },
                         onOpenApiCompat = { viewModel.navigateBios(BiosScreen.API_COMPAT) },
                         onOpenSystemSnapshot = { viewModel.navigateBios(BiosScreen.SYSTEM_SNAPSHOT) },
-                        onOpenAppAuditor = { viewModel.navigateBios(BiosScreen.APP_AUDITOR) }
+                        onOpenAppAuditor = { viewModel.navigateBios(BiosScreen.APP_AUDITOR) },
+                        onOpenFileManager = { viewModel.navigateBios(BiosScreen.FILE_MANAGER) }
                     )
                     BiosScreen.FILE_FINDER -> BiosLineageFinderScreen(
                         state = state,
@@ -236,6 +241,12 @@ fun AwardBiosRootShell(
                         state = state,
                         onCopyText = viewModel::copyCommand,
                         onRevokeSu = viewModel::updateSuperuserPolicy
+                    )
+                    BiosScreen.FILE_MANAGER -> BiosFileManagerScreen(
+                        state = state,
+                        onRefreshShizuku = viewModel::refreshShizukuStatus,
+                        onRequestShizuku = viewModel::requestShizukuPermission,
+                        onCopyText = viewModel::copyCommand
                     )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,

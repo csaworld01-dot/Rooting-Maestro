@@ -247,7 +247,8 @@ enum class LifeSaverSection(val label: String) {
     SU_CONFLICT_DOCTOR("SU Doctor"),
     API_COMPAT("API Cap"),
     SYSTEM_SNAPSHOT("Snapshots"),
-    APP_AUDITOR("App Audit")
+    APP_AUDITOR("App Audit"),
+    FILE_MANAGER("Files")
 }
 
 data class PartitionBlockEntry(
@@ -424,6 +425,7 @@ enum class BiosScreen {
     API_COMPAT,
     SYSTEM_SNAPSHOT,
     APP_AUDITOR,
+    FILE_MANAGER,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,
@@ -466,6 +468,44 @@ data class RootAccessState(
     val diagnosticMessage: String = "Tap \"Check Root\" to probe maestro-su and external su binaries.",
     val lastCheckedMs: Long = 0L
 )
+
+enum class ShellExecutionBackend(val label: String, val shortTag: String, val promptPrefix: String) {
+    AUTO("Auto", "AUTO", "$"),
+    ROOT("Root (su)", "ROOT", "#"),
+    SHIZUKU("Shizuku", "SHIZUKU", "S$"),
+    USER("App Shell", "SH", "$")
+}
+
+data class ShizukuAccessState(
+    val installed: Boolean = false,
+    val binderAlive: Boolean = false,
+    val permissionGranted: Boolean = false,
+    val shizukuVersion: Int = -1,
+    val serverUid: Int = -1,
+    val statusMessage: String = "Tap \"Refresh\" to check Shizuku service status.",
+    val lastCheckedMs: Long = 0L
+) {
+    val isReady: Boolean get() = binderAlive && permissionGranted
+    val isRootBacked: Boolean get() = isReady && serverUid == 0
+    val badgeLabel: String
+        get() = when {
+            !installed && !binderAlive -> "NOT INSTALLED"
+            !binderAlive -> "STOPPED"
+            !permissionGranted -> "NO PERM"
+            serverUid == 0 -> "READY (ROOT)"
+            serverUid == 2000 -> "READY (ADB)"
+            else -> "READY (UID $serverUid)"
+        }
+    val modeSummary: String
+        get() = when {
+            !installed && !binderAlive -> "Install Shizuku to unlock ADB-privileged shell & file access without root."
+            !binderAlive -> "Shizuku is installed but not running. Start it via Wireless Debugging or ADB."
+            !permissionGranted -> "Shizuku service is running. Grant permission to Rooting Maestro."
+            serverUid == 0 -> "Connected to Shizuku running with root privileges (uid=0)."
+            serverUid == 2000 -> "Connected to Shizuku ADB shell (uid=2000) — ideal for non-rooted devices."
+            else -> "Connected to Shizuku (uid=$serverUid)."
+        }
+}
 
 data class MaestroSuBundleInfo(
     val version: String,
@@ -553,7 +593,8 @@ data class ShellHistoryEntry(
     val exitCode: Int,
     val stdout: String,
     val stderr: String,
-    val durationMs: Long
+    val durationMs: Long,
+    val backendLabel: String = if (asRoot) "ROOT" else "SH"
 )
 
 data class ModuleZipInspection(

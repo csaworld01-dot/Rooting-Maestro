@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MedicalServices
@@ -110,6 +111,8 @@ fun MaterialFinderScreen(
     onOpenFastbootGuide: () -> Unit = {},
     onSetApiCapOverride: (Int) -> Unit = {},
     onRevokeSuPolicy: (Int, SuPolicyDecision, Boolean, String) -> Unit = { _, _, _, _ -> },
+    onRefreshShizuku: () -> Unit = {},
+    onRequestShizuku: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val match = state.exactMatch
@@ -353,6 +356,20 @@ fun MaterialFinderScreen(
                     )
                 }
 
+                // Feature 16: Built-in File Manager (Local / Shizuku / Root)
+                item {
+                    LifeSaverMenuCard(
+                        badge = "FEATURE 16 • LOCAL / SHIZUKU / ROOT",
+                        title = "Built-in File Manager",
+                        subtitle = "Browse, search, view & edit text files, copy/move/rename/delete, chmod, and verify SHA-256 using Root, Shizuku (non-rooted ADB), or Local storage.",
+                        pillText = "Auto • Local • Shizuku • Root • Text Editor",
+                        icon = Icons.Filled.Folder,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onClick = { onSelectSection(LifeSaverSection.FILE_MANAGER) },
+                        modifier = Modifier.testTag("lifesaver_card_file_manager")
+                    )
+                }
+
                 // Compact live device specs summary right beneath the 2-option menu
                 if (report != null) {
                     item {
@@ -457,7 +474,8 @@ fun MaterialFinderScreen(
                             LifeSaverSection.SU_CONFLICT_DOCTOR,
                             LifeSaverSection.API_COMPAT,
                             LifeSaverSection.SYSTEM_SNAPSHOT,
-                            LifeSaverSection.APP_AUDITOR
+                            LifeSaverSection.APP_AUDITOR,
+                            LifeSaverSection.FILE_MANAGER
                         ).forEach { sec ->
                             val selected = state.lifeSaverSection == sec
                             Surface(
@@ -720,6 +738,15 @@ fun MaterialFinderScreen(
                     item {
                         MaterialSystemSnapshotSection(
                             state = state,
+                            onCopyText = onCopyCommand
+                        )
+                    }
+                } else if (state.lifeSaverSection == LifeSaverSection.FILE_MANAGER) {
+                    item {
+                        MaterialFileManagerSection(
+                            state = state,
+                            onRefreshShizuku = onRefreshShizuku,
+                            onRequestShizuku = onRequestShizuku,
                             onCopyText = onCopyCommand
                         )
                     }
