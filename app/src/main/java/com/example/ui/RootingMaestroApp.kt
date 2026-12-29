@@ -30,11 +30,17 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.UiDesignMode
 import com.example.data.repository.MaestroStorage
 import com.example.ui.screens.bios.AwardBiosRootShell
 import com.example.ui.screens.material.MaterialMaestroApp
+import com.example.ui.screens.material.SetupWizardScreen
 import com.example.ui.theme.RootingMaestroTheme
 import com.example.ui.viewmodel.MaestroUiEvent
 import com.example.ui.viewmodel.MaestroViewModel
@@ -195,26 +201,38 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
     }
 
     RootingMaestroTheme(darkPref = state.darkPref) {
-        Crossfade(
-            targetState = state.designMode,
-            animationSpec = tween(durationMillis = 220),
-            label = "design_mode_switch"
-        ) { mode ->
-            when (mode) {
-                UiDesignMode.MATERIAL3 -> MaterialMaestroApp(
-                    state = state,
-                    viewModel = viewModel,
-                    snackbarHostState = snackbarHostState,
-                    onPickImageFile = openImagePicker,
-                    onPickModuleZip = openModuleZipPicker
-                )
-                UiDesignMode.AWARD_BIOS -> AwardBiosRootShell(
-                    state = state,
-                    viewModel = viewModel,
-                    snackbarHostState = snackbarHostState,
-                    onPickImageFile = openImagePicker,
-                    onPickModuleZip = openModuleZipPicker
-                )
+        when {
+            !state.settingsLoaded -> Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxSize()
+            ) { Box(Modifier.fillMaxSize()) }
+            !state.setupDone -> SetupWizardScreen(
+                state = state,
+                onSelectUserRole = viewModel::setUserRole,
+                onRefreshDevice = viewModel::refreshDeviceInfo,
+                onFinishSetup = viewModel::completeSetupWizard
+            )
+            else -> Crossfade(
+                targetState = state.designMode,
+                animationSpec = tween(durationMillis = 220),
+                label = "design_mode_switch"
+            ) { mode ->
+                when (mode) {
+                    UiDesignMode.MATERIAL3 -> MaterialMaestroApp(
+                        state = state,
+                        viewModel = viewModel,
+                        snackbarHostState = snackbarHostState,
+                        onPickImageFile = openImagePicker,
+                        onPickModuleZip = openModuleZipPicker
+                    )
+                    UiDesignMode.AWARD_BIOS -> AwardBiosRootShell(
+                        state = state,
+                        viewModel = viewModel,
+                        snackbarHostState = snackbarHostState,
+                        onPickImageFile = openImagePicker,
+                        onPickModuleZip = openModuleZipPicker
+                    )
+                }
             }
         }
     }

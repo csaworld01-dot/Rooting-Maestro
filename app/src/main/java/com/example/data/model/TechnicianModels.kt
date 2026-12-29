@@ -150,3 +150,33 @@ enum class DiagnosticCheckStatus(val label: String) {
     UNAVAILABLE("UNAVAILABLE"),
     RESTRICTED("RESTRICTED")
 }
+
+/**
+ * User experience persona chosen during the first-run Setup Wizard and editable in Settings.
+ */
+enum class UserRole(
+    val id: String,
+    val title: String,
+    val description: String
+) {
+    BEGINNER(
+        id = "beginner",
+        title = "New to rooting",
+        description = "Shows Guide first and hides advanced tools by default"
+    ),
+    EXPERIENCED(
+        id = "experienced",
+        title = "Experienced",
+        description = "Shows normal Home + Root layout"
+    ),
+    TECHNICIAN(
+        id = "technician",
+        title = "Technician",
+        description = "Shows Technician Toolkit front and center, all 17 tools visible"
+    );
+
+    companion object {
+        fun fromId(id: String?): UserRole =
+            entries.firstOrNull { it.id == id } ?: EXPERIENCED
+    }
+}

@@ -136,11 +136,11 @@ fun MaterialBatteryDiagnosticsScreen(modifier: Modifier = Modifier) {
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Electrical Telemetry", style = MaterialTheme.typography.titleMedium)
-                            TechKvRow("Temperature", rep.temperatureC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable")
-                            TechKvRow("Voltage", rep.voltageMv?.let { "$it mV" } ?: "Unavailable")
+                            TechKvRow("Temperature", rep.temperatureC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "N/A (Unavailable)")
+                            TechKvRow("Voltage", rep.voltageMv?.let { "$it mV" } ?: "N/A (Unavailable)")
                             TechKvRow("Technology", rep.technology ?: "Unavailable")
-                            TechKvRow("Current Now", BatteryDiagnosticsEngine.formatMicroAmps(rep.currentNowMicroAmps))
-                            TechKvRow("Average Current", BatteryDiagnosticsEngine.formatMicroAmps(rep.currentAverageMicroAmps))
+                            TechKvRow("Current Now", BatteryDiagnosticsEngine.formatMicroAmps(rep.currentNowMicroAmps).let { if (it == "Unavailable") "N/A (Unavailable)" else it })
+                            TechKvRow("Average Current", BatteryDiagnosticsEngine.formatMicroAmps(rep.currentAverageMicroAmps).let { if (it == "Unavailable") "N/A (Unavailable)" else it })
                             TechKvRow("Charge Counter", rep.chargeCounterMicroAh?.let { String.format(Locale.US, "%.1f mAh", it / 1000.0) } ?: "Unavailable")
                             TechKvRow("Energy Counter", rep.energyCounterNwh?.let { "$it nWh" } ?: "Unavailable")
                         }

@@ -64,6 +64,7 @@ import com.example.data.repository.ModuleStoreService
 import com.example.data.model.ShellExecutionBackend
 import com.example.data.model.ShizukuAccessState
 import com.example.data.model.TechnicianSection
+import com.example.data.model.UserRole
 import com.example.data.model.VerifiedPrivilegeLevel
 import com.example.data.model.VerifiedShellSession
 import com.example.data.repository.FileManagerTabController
@@ -72,6 +73,11 @@ import com.example.data.repository.MaestroStorage
 import com.example.data.repository.PartitionVaultManager
 import com.example.data.repository.RootShellManager
 import com.example.data.repository.ShizukuShellManager
+import com.example.data.repository.EnvMutation
+import com.example.data.repository.TerminalLine
+import com.example.data.repository.TerminalLineKind
+import com.example.data.repository.TerminalSessionEngine
+import com.example.data.repository.TerminalSessionState
 import com.example.data.repository.WebLookupService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -168,7 +174,13 @@ data class MaestroUiState(
     val storageFallbackWarning: String? = null,
     // v1.3.9b.1: Technician Dashboard Expansion & verified shell session privilege
     val activeTechnicianSection: TechnicianSection? = null,
-    val verifiedShellSession: VerifiedShellSession = VerifiedShellSession()
+    val verifiedShellSession: VerifiedShellSession = VerifiedShellSession(),
+    // v1.3.9c: First-run Setup Wizard & User persona
+    val settingsLoaded: Boolean = false,
+    val setupDone: Boolean = false,
+    val userRole: UserRole = UserRole.EXPERIENCED,
+    // Interactive Home Terminal state
+    val terminalState: TerminalSessionState = TerminalSessionState()
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -226,7 +238,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             deviceReport = initialReport,
             exactMatch = initialMatch,
             steps = DeviceAwareGuideEngine.tailorSteps(initialReport, initialMatch, RootEngine.MAGISK),
-            fileManagerTabsState = FileManagerTabController.initial(initialHomePath)
+            fileManagerTabsState = FileManagerTabController.initial(initialHomePath),
+            terminalState = TerminalSessionState(cwd = initialHomePath)
         )
     )
     val uiState: StateFlow<MaestroUiState> = _uiState.asStateFlow()
@@ -237,6 +250,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private var storageMigrationStarted = false
     private var storageMigrationCompleted = false
     private var verifySessionJob: Job? = null
+    private var terminalJob: Job? = null
+    private var terminalLineSeq: Long = 10L
 
     init {
         shizukuShellManager.registerListeners {
@@ -267,7 +282,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         devFlagUnlocked = stored.devFlagUnlocked,
                         legacySuEnabled = stored.legacySuEnabled,
                         maestroGithubRepo = stored.maestroGithubRepo,
-                        apiCapOverride = stored.apiCapOverride
+                        apiCapOverride = stored.apiCapOverride,
+                        settingsLoaded = true,
+                        setupDone = stored.setupDone,
+                        userRole = stored.userRole
                     ).also {
                         AndroidApiCompatEngine.setRuntimeCapOverride(stored.apiCapOverride)
                     }
@@ -324,6 +342,29 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     fun setDesignMode(mode: UiDesignMode) {
         _uiState.update { it.copy(designMode = mode, showBiosHelpDialog = false) }
         viewModelScope.launch { preferences.setDesignMode(mode) }
+    }
+
+    fun setUserRole(role: UserRole) {
+        _uiState.update { it.copy(userRole = role) }
+        viewModelScope.launch { preferences.setUserRole(role) }
+    }
+
+    fun completeSetupWizard() {
+        val role = _uiState.value.userRole
+        val targetTab = if (role == UserRole.BEGINNER) MaterialTab.GUIDE else MaterialTab.HOME
+        _uiState.update {
+            it.copy(
+                setupDone = true,
+                activeMaterialTab = targetTab,
+                activeTechnicianSection = null,
+                designMode = UiDesignMode.MATERIAL3
+            )
+        }
+        viewModelScope.launch {
+            preferences.setUserRole(role)
+            preferences.setSetupDone(true)
+            preferences.setDesignMode(UiDesignMode.MATERIAL3)
+        }
     }
 
     fun toggleDesignMode() {
@@ -1573,6 +1614,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        terminalJob?.cancel()
+        verifySessionJob?.cancel()
         shizukuShellManager.unregisterListeners()
     }
 
@@ -1647,6 +1690,275 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearShellHistory() {
         _uiState.update { it.copy(shellHistory = emptyList()) }
+    }
+
+    private fun nextTerminalLineId(): Long = ++terminalLineSeq
+
+    fun runTerminalCommand(rawCommand: String) {
+        val trimmed = rawCommand.trim()
+        if (trimmed.isEmpty()) return
+        val stateNow = _uiState.value
+        val termNow = stateNow.terminalState
+        if (termNow.running) return
+
+        val access = stateNow.rootAccess
+        val shizuku = stateNow.shizukuState
+        val resolvedBackend = when (stateNow.shellBackend) {
+            ShellExecutionBackend.AUTO -> when {
+                access.status == RootStatusLevel.GRANTED -> ShellExecutionBackend.ROOT
+                shizuku.isReady -> ShellExecutionBackend.SHIZUKU
+                else -> ShellExecutionBackend.USER
+            }
+            ShellExecutionBackend.ROOT -> if (access.status == RootStatusLevel.GRANTED) ShellExecutionBackend.ROOT else ShellExecutionBackend.USER
+            ShellExecutionBackend.SHIZUKU -> if (shizuku.isReady) ShellExecutionBackend.SHIZUKU else ShellExecutionBackend.USER
+            ShellExecutionBackend.USER -> ShellExecutionBackend.USER
+        }
+        val isRoot = resolvedBackend == ShellExecutionBackend.ROOT ||
+            (resolvedBackend == ShellExecutionBackend.SHIZUKU && shizuku.isRootBacked)
+        val isShizuku = resolvedBackend == ShellExecutionBackend.SHIZUKU
+        val backendLabel = when (resolvedBackend) {
+            ShellExecutionBackend.ROOT -> "ROOT"
+            ShellExecutionBackend.SHIZUKU -> if (shizuku.isRootBacked) "SHIZUKU (ROOT)" else "SHIZUKU"
+            else -> "SH"
+        }
+        val promptHeader = "${TerminalSessionEngine.formatPrompt(termNow.cwd, isRoot, isShizuku)} $trimmed"
+        val updatedHistory = TerminalSessionEngine.pushHistory(termNow.commandHistory, trimmed)
+
+        // Built-ins run immediately without spawning a shell process
+        when (trimmed) {
+            "clear", "cls" -> {
+                _uiState.update {
+                    it.copy(
+                        terminalState = it.terminalState.copy(
+                            lines = emptyList(),
+                            commandHistory = updatedHistory,
+                            activeBackendLabel = backendLabel,
+                            isRootBacked = isRoot,
+                            isShizukuBacked = isShizuku
+                        )
+                    )
+                }
+                return
+            }
+            "reset", "exit" -> {
+                resetTerminalSession()
+                return
+            }
+            "help" -> {
+                val outLines = listOf(
+                    TerminalLine(nextTerminalLineId(), promptHeader, TerminalLineKind.PROMPT),
+                    TerminalLine(nextTerminalLineId(), TerminalSessionEngine.buildHelpText(), TerminalLineKind.SYSTEM)
+                )
+                _uiState.update {
+                    it.copy(
+                        terminalState = it.terminalState.copy(
+                            lines = TerminalSessionEngine.appendLines(it.terminalState.lines, outLines),
+                            commandHistory = updatedHistory,
+                            lastExitCode = 0,
+                            activeBackendLabel = backendLabel,
+                            isRootBacked = isRoot,
+                            isShizukuBacked = isShizuku
+                        )
+                    )
+                }
+                return
+            }
+            "history" -> {
+                val formatted = if (updatedHistory.isEmpty()) "(empty)"
+                else updatedHistory.mapIndexed { idx, cmd -> "  ${idx + 1}  $cmd" }.joinToString("\n")
+                val outLines = listOf(
+                    TerminalLine(nextTerminalLineId(), promptHeader, TerminalLineKind.PROMPT),
+                    TerminalLine(nextTerminalLineId(), formatted, TerminalLineKind.STDOUT)
+                )
+                _uiState.update {
+                    it.copy(
+                        terminalState = it.terminalState.copy(
+                            lines = TerminalSessionEngine.appendLines(it.terminalState.lines, outLines),
+                            commandHistory = updatedHistory,
+                            lastExitCode = 0,
+                            activeBackendLabel = backendLabel,
+                            isRootBacked = isRoot,
+                            isShizukuBacked = isShizuku
+                        )
+                    )
+                }
+                return
+            }
+        }
+
+        // Handle session-persistent export / unset cleanly
+        val envMutation = TerminalSessionEngine.parseExportOrUnset(trimmed)
+        if (envMutation != null) {
+            val nextEnv = termNow.envVars.toMutableMap().apply {
+                if (envMutation.type == EnvMutation.SET) put(envMutation.key, envMutation.value.orEmpty())
+                else remove(envMutation.key)
+            }.toMap()
+            val note = if (envMutation.type == EnvMutation.SET) {
+                "export ${envMutation.key}=${envMutation.value.orEmpty()}"
+            } else {
+                "unset ${envMutation.key}"
+            }
+            _uiState.update {
+                it.copy(
+                    terminalState = it.terminalState.copy(
+                        envVars = nextEnv,
+                        lines = TerminalSessionEngine.appendLines(
+                            it.terminalState.lines,
+                            listOf(
+                                TerminalLine(nextTerminalLineId(), promptHeader, TerminalLineKind.PROMPT),
+                                TerminalLine(nextTerminalLineId(), note, TerminalLineKind.SYSTEM)
+                            )
+                        ),
+                        commandHistory = updatedHistory,
+                        lastExitCode = 0,
+                        activeBackendLabel = backendLabel,
+                        isRootBacked = isRoot,
+                        isShizukuBacked = isShizuku
+                    )
+                )
+            }
+            return
+        }
+
+        // Real shell execution wrapped for persistent cwd + env vars + accurate exit code
+        val markerToken = "__MAESTRO_TERM_${System.nanoTime()}"
+        val wrapped = TerminalSessionEngine.buildWrappedCommand(
+            command = trimmed,
+            cwd = termNow.cwd,
+            previousCwd = termNow.previousCwd,
+            envVars = termNow.envVars,
+            markerToken = markerToken
+        )
+
+        _uiState.update {
+            it.copy(
+                terminalState = it.terminalState.copy(
+                    lines = TerminalSessionEngine.appendLines(
+                        it.terminalState.lines,
+                        listOf(TerminalLine(nextTerminalLineId(), promptHeader, TerminalLineKind.PROMPT))
+                    ),
+                    commandHistory = updatedHistory,
+                    running = true,
+                    activeBackendLabel = backendLabel,
+                    isRootBacked = isRoot,
+                    isShizukuBacked = isShizuku
+                )
+            )
+        }
+
+        terminalJob?.cancel()
+        terminalJob = viewModelScope.launch {
+            try {
+                val (rawOut, rawErr, rawRc) = if (resolvedBackend == ShellExecutionBackend.SHIZUKU) {
+                    val res = shizukuShellManager.execute(wrapped, timeoutSec = 25L)
+                    Triple(res.stdout, res.stderr, res.exitCode)
+                } else {
+                    val useRoot = resolvedBackend == ShellExecutionBackend.ROOT
+                    val res = rootShellManager.executeCommand(
+                        command = wrapped,
+                        asRoot = useRoot,
+                        suPath = access.suPathFound,
+                        legacySuEnabled = stateNow.legacySuEnabled
+                    )
+                    Triple(res.stdout, res.stderr, res.exitCode)
+                }
+                val parsed = TerminalSessionEngine.parseWrappedOutput(
+                    rawStdout = rawOut,
+                    rawStderr = rawErr,
+                    rawExitCode = rawRc,
+                    fallbackCwd = termNow.cwd,
+                    markerToken = markerToken
+                )
+                val newLines = mutableListOf<TerminalLine>()
+                if (parsed.stdout.isNotEmpty()) {
+                    newLines += TerminalLine(nextTerminalLineId(), parsed.stdout, TerminalLineKind.STDOUT)
+                }
+                if (parsed.stderr.isNotEmpty()) {
+                    newLines += TerminalLine(nextTerminalLineId(), parsed.stderr, TerminalLineKind.STDERR)
+                }
+                if (parsed.exitCode != 0) {
+                    newLines += TerminalLine(nextTerminalLineId(), "[exit ${parsed.exitCode}]", TerminalLineKind.EXIT_ERROR)
+                }
+                _uiState.update { state ->
+                    val nextPrevCwd = if (parsed.newCwd != termNow.cwd) termNow.cwd else termNow.previousCwd
+                    val updatedSession = if (trimmed == "id" || trimmed.startsWith("id ")) {
+                        val parsedUid = Regex("""uid=(\d+)""").find(parsed.stdout)?.groupValues?.get(1)?.toIntOrNull()
+                        val level = when {
+                            parsed.exitCode == 0 && parsedUid == 0 -> VerifiedPrivilegeLevel.ROOT
+                            parsed.exitCode == 0 && isShizuku && parsedUid == 2000 -> VerifiedPrivilegeLevel.SHIZUKU
+                            else -> VerifiedPrivilegeLevel.NON_ROOT
+                        }
+                        VerifiedShellSession(
+                            level = level,
+                            uid = parsedUid,
+                            idOutput = parsed.stdout.take(120),
+                            backendUsed = resolvedBackend,
+                            verifiedAtMs = System.currentTimeMillis(),
+                            note = "Verified from latest terminal 'id' command."
+                        )
+                    } else state.verifiedShellSession
+                    state.copy(
+                        verifiedShellSession = updatedSession,
+                        terminalState = state.terminalState.copy(
+                            cwd = parsed.newCwd,
+                            previousCwd = nextPrevCwd,
+                            lines = TerminalSessionEngine.appendLines(state.terminalState.lines, newLines),
+                            running = false,
+                            lastExitCode = parsed.exitCode,
+                            activeBackendLabel = backendLabel,
+                            isRootBacked = isRoot,
+                            isShizukuBacked = isShizuku
+                        )
+                    )
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                _uiState.update { state ->
+                    state.copy(
+                        terminalState = state.terminalState.copy(
+                            lines = TerminalSessionEngine.appendLines(
+                                state.terminalState.lines,
+                                listOf(TerminalLine(nextTerminalLineId(), "^C (interrupted)", TerminalLineKind.EXIT_ERROR))
+                            ),
+                            running = false,
+                            lastExitCode = 130
+                        )
+                    )
+                }
+                throw ce
+            }
+        }
+    }
+
+    fun stopTerminalCommand() {
+        terminalJob?.cancel()
+        terminalJob = null
+    }
+
+    fun clearTerminal() {
+        _uiState.update {
+            it.copy(
+                terminalState = it.terminalState.copy(
+                    lines = emptyList(),
+                    lastExitCode = null
+                )
+            )
+        }
+    }
+
+    fun resetTerminalSession() {
+        terminalJob?.cancel()
+        terminalJob = null
+        _uiState.update { state ->
+            state.copy(
+                terminalState = TerminalSessionState(
+                    cwd = initialHomePath,
+                    commandHistory = state.terminalState.commandHistory,
+                    lines = TerminalSessionState.initialBanner() + listOf(
+                        TerminalLine(nextTerminalLineId(), "Session reset to ${TerminalSessionEngine.shortDisplayPath(initialHomePath)}.", TerminalLineKind.SYSTEM)
+                    )
+                )
+            )
+        }
     }
 
     fun executePowerAction(action: PowerAction) {

@@ -13,6 +13,7 @@ import com.example.data.model.BiosPaletteMode
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.RootEngine
 import com.example.data.model.UiDesignMode
+import com.example.data.model.UserRole
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -30,7 +31,9 @@ data class StoredSettings(
     val legacySuEnabled: Boolean = false,
     val maestroGithubRepo: String = "",
     val apiCapOverride: Int = 0,
-    val storageMigratedV139b: Boolean = false
+    val storageMigratedV139b: Boolean = false,
+    val setupDone: Boolean = false,
+    val userRole: UserRole = UserRole.EXPERIENCED
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -48,6 +51,8 @@ class MaestroPreferences(private val context: Context) {
         val MAESTRO_GITHUB_REPO = stringPreferencesKey("maestro_github_repo")
         val API_CAP_OVERRIDE = intPreferencesKey("api_cap_override")
         val STORAGE_MIGRATED_V139B = booleanPreferencesKey("storage_migrated_v139b")
+        val SETUP_DONE = booleanPreferencesKey("setup_done")
+        val USER_ROLE = stringPreferencesKey("user_role")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -63,7 +68,9 @@ class MaestroPreferences(private val context: Context) {
             legacySuEnabled = prefs[Keys.LEGACY_SU_ENABLED] ?: false,
             maestroGithubRepo = prefs[Keys.MAESTRO_GITHUB_REPO] ?: "",
             apiCapOverride = prefs[Keys.API_CAP_OVERRIDE] ?: 0,
-            storageMigratedV139b = prefs[Keys.STORAGE_MIGRATED_V139B] ?: false
+            storageMigratedV139b = prefs[Keys.STORAGE_MIGRATED_V139B] ?: false,
+            setupDone = prefs[Keys.SETUP_DONE] ?: false,
+            userRole = UserRole.fromId(prefs[Keys.USER_ROLE])
         )
     }
 
@@ -105,6 +112,14 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setStorageMigratedV139b(done: Boolean) {
         context.maestroDataStore.edit { it[Keys.STORAGE_MIGRATED_V139B] = done }
+    }
+
+    suspend fun setSetupDone(done: Boolean) {
+        context.maestroDataStore.edit { it[Keys.SETUP_DONE] = done }
+    }
+
+    suspend fun setUserRole(role: UserRole) {
+        context.maestroDataStore.edit { it[Keys.USER_ROLE] = role.id }
     }
 
     suspend fun toggleStepCompleted(stepId: String) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -56,11 +57,16 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -83,6 +89,7 @@ import com.example.data.model.RootStatusLevel
 import com.example.data.model.ShellExecutionBackend
 import com.example.data.model.TechnicianSection
 import com.example.data.model.UiDesignMode
+import com.example.data.model.UserRole
 import com.example.data.model.VerifiedPrivilegeLevel
 import com.example.ui.components.DesignModeSelectorRow
 import com.example.ui.components.RiskBadge
@@ -101,362 +108,478 @@ fun MaterialDashboardScreen(
     onToggleShellAsRoot: (Boolean) -> Unit = {},
     onClearShellHistory: () -> Unit = {},
     onVerifyShellSession: () -> Unit = {},
+    onRunTerminalCommand: (String) -> Unit = {},
+    onStopTerminalCommand: () -> Unit = {},
+    onClearTerminal: () -> Unit = {},
+    onResetTerminal: () -> Unit = {},
     onOpenTechnicianSection: (TechnicianSection) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var shellInput by rememberSaveable { mutableStateOf("") }
+    var homeConsoleTab by rememberSaveable { mutableIntStateOf(0) }
+    var beginnerShowAdvanced by rememberSaveable { mutableStateOf(false) }
     val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
+    val showAdvancedTools = state.userRole != UserRole.BEGINNER || beginnerShowAdvanced
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Hero Banner Card
-            item {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0D1117)),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
+        val isWide = maxWidth >= 600.dp
+        val isSideBySideConsole = maxWidth >= 840.dp
+        val isShortLandscape = maxHeight < 520.dp
+        val maxContentWidth = if (isWide) 980.dp else 760.dp
+        val toolkitCols = if (isWide) 4 else 2
+
+        val heroBannerItem: @Composable () -> Unit = {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0D1117)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (isShortLandscape) 168.dp else 216.dp)
                 ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_hero_rooting_1797786942070),
+                        contentDescription = stringResource(id = R.string.hero_image_desc),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(216.dp)
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFF0D1117).copy(alpha = 0.25f),
+                                        Color(0xFF0D1117).copy(alpha = 0.72f),
+                                        Color(0xFF0D1117).copy(alpha = 0.96f)
+                                    )
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(if (isShortLandscape) 14.dp else 18.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_hero_rooting_1797786942070),
-                            contentDescription = stringResource(id = R.string.hero_image_desc),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xFF0D1117).copy(alpha = 0.25f),
-                                            Color(0xFF0D1117).copy(alpha = 0.72f),
-                                            Color(0xFF0D1117).copy(alpha = 0.96f)
-                                        )
-                                    )
-                                )
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF10B981).copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xFF10B981).copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
+                            Text(
+                                text = "SYSTEMLESS EDITION · v1.3.9c",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color(0xFF6EE7B7),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(if (isShortLandscape) 4.dp else 6.dp)) {
+                            Text(
+                                text = "Master Systemless Rooting",
+                                style = if (isShortLandscape) MaterialTheme.typography.headlineSmall
+                                else MaterialTheme.typography.headlineLarge,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Patch boot/init_boot cleanly without ever altering /system. Step-by-step walkthrough & live readiness check.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = if (isShortLandscape) 1 else 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Button(
+                                onClick = {
+                                    val target = state.nextIncompleteStep?.id ?: state.steps.first().id
+                                    onOpenStep(target)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("start_guide_button")
                             ) {
-                                Text(
-                                    text = "SYSTEMLESS EDITION",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color(0xFF6EE7B7),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Master Systemless Rooting",
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    color = Color.White
+                                    text = if (state.completedCount == 0) "Start 8-Step Guide"
+                                    else if (state.completedCount == state.totalStepsCount) "Review Guide"
+                                    else "Resume Step ${(state.nextIncompleteStep?.stepNumber ?: 1)}"
                                 )
-                                Text(
-                                    text = "Patch boot/init_boot cleanly without ever altering /system. Step-by-step walkthrough & live readiness check.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFCBD5E1),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Button(
-                                    onClick = {
-                                        val target = state.nextIncompleteStep?.id ?: state.steps.first().id
-                                        onOpenStep(target)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.testTag("start_guide_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = if (state.completedCount == 0) "Start 8-Step Guide"
-                                        else if (state.completedCount == state.totalStepsCount) "Review Guide"
-                                        else "Resume Step ${(state.nextIncompleteStep?.stepNumber ?: 1)}"
-                                    )
-                                }
                             }
                         }
                     }
                 }
             }
+        }
 
-            // Maestro Shell Card placed directly below the Hero / Guide card
-            item {
-                val priv = state.verifiedShellSession
-                val privColor = when (priv.level) {
-                    VerifiedPrivilegeLevel.ROOT -> Color(0xFF10B981)
-                    VerifiedPrivilegeLevel.SHIZUKU -> MaterialTheme.colorScheme.primary
-                    VerifiedPrivilegeLevel.NON_ROOT -> MaterialTheme.colorScheme.secondary
-                    VerifiedPrivilegeLevel.UNVERIFIED -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = privColor.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, privColor.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth().testTag("home_shell_privilege_strip")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Verified Session: ${priv.displayBadge}",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = privColor
-                                )
-                                Text(
-                                    text = priv.note,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            TextButton(
-                                onClick = onVerifyShellSession,
-                                modifier = Modifier.testTag("home_shell_verify_uid_btn")
-                            ) {
-                                Icon(Icons.Filled.Refresh, contentDescription = "Verify active session UID", modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Verify")
-                            }
-                        }
-                    }
-                    ShellRunnerCard(
-                        input = shellInput,
-                        onInputChange = { shellInput = it },
-                        isRooted = isRooted,
-                        shizukuReady = state.shizukuState.isReady,
-                        shizukuUid = state.shizukuState.serverUid,
-                        shellBackend = state.shellBackend,
-                        runAsRoot = state.shellRunAsRoot,
-                        running = state.shellRunning,
-                        onSelectBackend = onSelectShellBackend,
-                        onToggleAsRoot = onToggleShellAsRoot,
-                        onRun = { cmd ->
-                            onRunShellCommand(cmd)
-                            shellInput = cmd
-                        },
-                        onClearHistory = onClearShellHistory,
-                        hasHistory = state.shellHistory.isNotEmpty(),
-                        tagPrefix = "home_"
-                    )
-                }
+        val shellCardItem: @Composable () -> Unit = {
+            val priv = state.verifiedShellSession
+            val privColor = when (priv.level) {
+                VerifiedPrivilegeLevel.ROOT -> Color(0xFF10B981)
+                VerifiedPrivilegeLevel.SHIZUKU -> MaterialTheme.colorScheme.primary
+                VerifiedPrivilegeLevel.NON_ROOT -> MaterialTheme.colorScheme.secondary
+                VerifiedPrivilegeLevel.UNVERIFIED -> MaterialTheme.colorScheme.onSurfaceVariant
             }
-
-            if (state.shellHistory.isNotEmpty()) {
-                val recent = state.shellHistory.take(3)
-                items(count = recent.size, key = { "home_shell_${recent[it].id}" }) { idx ->
-                    ShellHistoryCard(
-                        entry = recent[idx],
-                        onCopy = onCopyText
-                    )
-                }
-            }
-
-            // Technician Toolkit (17 focused read-only diagnostic & inspection tools)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = privColor.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, privColor.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth().testTag("home_shell_privilege_strip")
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Technician Toolkit",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Verified Session: ${priv.displayBadge}",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = privColor
+                            )
+                            Text(
+                                text = priv.note,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(
+                            onClick = onVerifyShellSession,
+                            modifier = Modifier.testTag("home_shell_verify_uid_btn")
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Verify active session UID", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Verify")
+                        }
+                    }
+                }
+                if (isSideBySideConsole) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        ShellRunnerCard(
+                            input = shellInput,
+                            onInputChange = { shellInput = it },
+                            isRooted = isRooted,
+                            shizukuReady = state.shizukuState.isReady,
+                            shizukuUid = state.shizukuState.serverUid,
+                            shellBackend = state.shellBackend,
+                            runAsRoot = state.shellRunAsRoot,
+                            running = state.shellRunning,
+                            onSelectBackend = onSelectShellBackend,
+                            onToggleAsRoot = onToggleShellAsRoot,
+                            onRun = { cmd ->
+                                onRunShellCommand(cmd)
+                                shellInput = cmd
+                            },
+                            onClearHistory = onClearShellHistory,
+                            hasHistory = state.shellHistory.isNotEmpty(),
+                            tagPrefix = "home_",
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "17 Tools · RO",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.primary
+                        TerminalCard(
+                            terminalState = state.terminalState,
+                            isRooted = isRooted,
+                            shizukuReady = state.shizukuState.isReady,
+                            shellBackend = state.shellBackend,
+                            onSelectBackend = onSelectShellBackend,
+                            onRunCommand = onRunTerminalCommand,
+                            onStopCommand = onStopTerminalCommand,
+                            onClear = onClearTerminal,
+                            onReset = onResetTerminal,
+                            onCopyText = onCopyText,
+                            outputHeight = if (isShortLandscape) 200.dp else 260.dp,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-
-                    // Featured Unified Device Health Report card
-                    val reportSection = TechnicianSection.TECHNICIAN_REPORT
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                } else {
+                    SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenTechnicianSection(reportSection) }
-                            .testTag("tech_tile_${reportSection.name.lowercase()}")
+                            .testTag("home_console_switcher")
                     ) {
-                        Row(
+                        SegmentedButton(
+                            selected = homeConsoleTab == 0,
+                            onClick = { homeConsoleTab = 0 },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            modifier = Modifier.testTag("home_console_tab_shell")
+                        ) {
+                            Text("Shell", maxLines = 1)
+                        }
+                        SegmentedButton(
+                            selected = homeConsoleTab == 1,
+                            onClick = { homeConsoleTab = 1 },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            modifier = Modifier.testTag("home_console_tab_terminal")
+                        ) {
+                            Text("Terminal", maxLines = 1)
+                        }
+                    }
+                    if (homeConsoleTab == 0) {
+                        ShellRunnerCard(
+                            input = shellInput,
+                            onInputChange = { shellInput = it },
+                            isRooted = isRooted,
+                            shizukuReady = state.shizukuState.isReady,
+                            shizukuUid = state.shizukuState.serverUid,
+                            shellBackend = state.shellBackend,
+                            runAsRoot = state.shellRunAsRoot,
+                            running = state.shellRunning,
+                            onSelectBackend = onSelectShellBackend,
+                            onToggleAsRoot = onToggleShellAsRoot,
+                            onRun = { cmd ->
+                                onRunShellCommand(cmd)
+                                shellInput = cmd
+                            },
+                            onClearHistory = onClearShellHistory,
+                            hasHistory = state.shellHistory.isNotEmpty(),
+                            tagPrefix = "home_"
+                        )
+                    } else {
+                        TerminalCard(
+                            terminalState = state.terminalState,
+                            isRooted = isRooted,
+                            shizukuReady = state.shizukuState.isReady,
+                            shellBackend = state.shellBackend,
+                            onSelectBackend = onSelectShellBackend,
+                            onRunCommand = onRunTerminalCommand,
+                            onStopCommand = onStopTerminalCommand,
+                            onClear = onClearTerminal,
+                            onReset = onResetTerminal,
+                            onCopyText = onCopyText,
+                            outputHeight = if (isShortLandscape) 200.dp else 260.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
+        val toolkitCardItem: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Technician Toolkit",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (state.userRole == UserRole.TECHNICIAN) "PINNED · 17 TOOLS" else "17 Tools · RO",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                // Featured Unified Device Health Report card
+                val reportSection = TechnicianSection.TECHNICIAN_REPORT
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onOpenTechnicianSection(reportSection) }
+                        .testTag("tech_tile_${reportSection.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Description,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Unified Device Health Report",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${reportSection.subtitle} · ${reportSection.privilegeLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Open Unified Device Health Report",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Hardware & Diagnostics",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                val hardwareTools = listOf(
+                    TechnicianSection.BATTERY_DIAGNOSTICS to Icons.Filled.BatteryFull,
+                    TechnicianSection.CPU_GPU_MONITOR to Icons.Filled.Memory,
+                    TechnicianSection.DISPLAY_DIAGNOSTICS to Icons.Filled.Monitor,
+                    TechnicianSection.THERMAL_DIAGNOSTICS to Icons.Filled.Thermostat,
+                    TechnicianSection.USB_PERIPHERALS to Icons.Filled.Usb,
+                    TechnicianSection.SENSOR_DIAGNOSTICS to Icons.Filled.Sensors,
+                    TechnicianSection.WIFI_DIAGNOSTICS to Icons.Filled.Wifi,
+                    TechnicianSection.NETWORK_DIAGNOSTICS to Icons.Filled.NetworkCheck
+                )
+                hardwareTools.chunked(toolkitCols).forEach { rowTools ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rowTools.forEach { (section, icon) ->
+                            QuickTile(
+                                title = section.shortTitle,
+                                subtitle = section.privilegeLabel,
+                                icon = icon,
+                                accent = MaterialTheme.colorScheme.primary,
+                                onClick = { onOpenTechnicianSection(section) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tech_tile_${section.name.lowercase()}")
+                            )
+                        }
+                        repeat(toolkitCols - rowTools.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                Text(
+                    text = "System & Analysis",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                val systemTools = listOf(
+                    TechnicianSection.DEVICE_HEALTH to Icons.Filled.MonitorHeart,
+                    TechnicianSection.BENCHMARKS to Icons.Filled.Speed,
+                    TechnicianSection.SYSTEM_PROPERTIES to Icons.Filled.Tune,
+                    TechnicianSection.PERMISSION_AUDITOR to Icons.Filled.Lock,
+                    TechnicianSection.LOG_ANALYZER to Icons.Filled.BugReport,
+                    TechnicianSection.STORAGE_ANALYZER to Icons.Filled.Storage,
+                    TechnicianSection.APP_INSPECTOR to Icons.Filled.Apps,
+                    TechnicianSection.COMPATIBILITY_CHECKER to Icons.Filled.VerifiedUser
+                )
+                systemTools.chunked(toolkitCols).forEach { rowTools ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rowTools.forEach { (section, icon) ->
+                            QuickTile(
+                                title = section.shortTitle,
+                                subtitle = section.privilegeLabel,
+                                icon = icon,
+                                accent = MaterialTheme.colorScheme.primary,
+                                onClick = { onOpenTechnicianSection(section) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tech_tile_${section.name.lowercase()}")
+                            )
+                        }
+                        repeat(toolkitCols - rowTools.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = maxContentWidth),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (state.userRole == UserRole.TECHNICIAN) {
+                // Technician mode: Toolkit front and center
+                item { toolkitCardItem() }
+                item { heroBannerItem() }
+                item { shellCardItem() }
+                if ((isSideBySideConsole || homeConsoleTab == 0) && state.shellHistory.isNotEmpty()) {
+                    val recent = state.shellHistory.take(3)
+                    items(count = recent.size, key = { "home_shell_${recent[it].id}" }) { idx ->
+                        ShellHistoryCard(entry = recent[idx], onCopy = onCopyText)
+                    }
+                }
+            } else {
+                // Experienced & Beginner mode: Hero Banner first
+                item { heroBannerItem() }
+                if (state.userRole == UserRole.BEGINNER) {
+                    item {
+                        OutlinedButton(
+                            onClick = { beginnerShowAdvanced = !beginnerShowAdvanced },
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                .testTag("beginner_toggle_advanced_tools")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Description,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Unified Device Health Report",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${reportSection.subtitle} · ${reportSection.privilegeLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "Open Unified Device Health Report",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                            Text(
+                                if (beginnerShowAdvanced) "Hide Advanced Tools (Shell, Terminal & Technician Toolkit)"
+                                else "Show Advanced Tools (Shell, Terminal & 17 Diagnostics)"
                             )
                         }
                     }
-
-                    Text(
-                        text = "Hardware & Diagnostics",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    val hardwareRows = listOf(
-                        listOf(
-                            TechnicianSection.BATTERY_DIAGNOSTICS to Icons.Filled.BatteryFull,
-                            TechnicianSection.CPU_GPU_MONITOR to Icons.Filled.Memory
-                        ),
-                        listOf(
-                            TechnicianSection.DISPLAY_DIAGNOSTICS to Icons.Filled.Monitor,
-                            TechnicianSection.THERMAL_DIAGNOSTICS to Icons.Filled.Thermostat
-                        ),
-                        listOf(
-                            TechnicianSection.USB_PERIPHERALS to Icons.Filled.Usb,
-                            TechnicianSection.SENSOR_DIAGNOSTICS to Icons.Filled.Sensors
-                        ),
-                        listOf(
-                            TechnicianSection.WIFI_DIAGNOSTICS to Icons.Filled.Wifi,
-                            TechnicianSection.NETWORK_DIAGNOSTICS to Icons.Filled.NetworkCheck
-                        )
-                    )
-                    hardwareRows.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            pair.forEach { (section, icon) ->
-                                QuickTile(
-                                    title = section.shortTitle,
-                                    subtitle = section.privilegeLabel,
-                                    icon = icon,
-                                    accent = MaterialTheme.colorScheme.primary,
-                                    onClick = { onOpenTechnicianSection(section) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("tech_tile_${section.name.lowercase()}")
-                                )
-                            }
+                }
+                if (showAdvancedTools) {
+                    item { shellCardItem() }
+                    if ((isSideBySideConsole || homeConsoleTab == 0) && state.shellHistory.isNotEmpty()) {
+                        val recent = state.shellHistory.take(3)
+                        items(count = recent.size, key = { "home_shell_${recent[it].id}" }) { idx ->
+                            ShellHistoryCard(entry = recent[idx], onCopy = onCopyText)
                         }
                     }
-
-                    Text(
-                        text = "System & Analysis",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    val systemRows = listOf(
-                        listOf(
-                            TechnicianSection.DEVICE_HEALTH to Icons.Filled.MonitorHeart,
-                            TechnicianSection.BENCHMARKS to Icons.Filled.Speed
-                        ),
-                        listOf(
-                            TechnicianSection.SYSTEM_PROPERTIES to Icons.Filled.Tune,
-                            TechnicianSection.PERMISSION_AUDITOR to Icons.Filled.Lock
-                        ),
-                        listOf(
-                            TechnicianSection.LOG_ANALYZER to Icons.Filled.BugReport,
-                            TechnicianSection.STORAGE_ANALYZER to Icons.Filled.Storage
-                        ),
-                        listOf(
-                            TechnicianSection.APP_INSPECTOR to Icons.Filled.Apps,
-                            TechnicianSection.COMPATIBILITY_CHECKER to Icons.Filled.VerifiedUser
-                        )
-                    )
-                    systemRows.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            pair.forEach { (section, icon) ->
-                                QuickTile(
-                                    title = section.shortTitle,
-                                    subtitle = section.privilegeLabel,
-                                    icon = icon,
-                                    accent = MaterialTheme.colorScheme.primary,
-                                    onClick = { onOpenTechnicianSection(section) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("tech_tile_${section.name.lowercase()}")
-                                )
-                            }
-                        }
-                    }
+                    item { toolkitCardItem() }
                 }
             }
 

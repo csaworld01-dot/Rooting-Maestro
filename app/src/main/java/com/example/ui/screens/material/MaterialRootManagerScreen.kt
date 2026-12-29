@@ -1312,7 +1312,8 @@ internal fun ShellRunnerCard(
     onRun: (String) -> Unit,
     onClearHistory: () -> Unit,
     hasHistory: Boolean,
-    tagPrefix: String = "root_"
+    tagPrefix: String = "root_",
+    modifier: Modifier = Modifier
 ) {
     val activeLabel = when (shellBackend) {
         ShellExecutionBackend.AUTO -> when {
@@ -1335,7 +1336,7 @@ internal fun ShellRunnerCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

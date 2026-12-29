@@ -30,7 +30,7 @@ object WebLookupService {
 
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 10000
-    private const val USER_AGENT = "RootingMaestro-Android/1.0"
+    private const val USER_AGENT = "RootingMaestro/1.3.9c"
 
     private val twrpFileRegex = Regex(
         """href="(/([^"/]+)/([^"]+\.(?:img|zip|tar))\.html)"""",

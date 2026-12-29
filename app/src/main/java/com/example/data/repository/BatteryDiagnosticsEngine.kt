@@ -53,12 +53,15 @@ object BatteryDiagnosticsEngine {
             ?: BatteryManager.BATTERY_HEALTH_UNKNOWN
         val rawTemp = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
         val tempC = if (rawTemp != Int.MIN_VALUE && rawTemp in -200..1200) rawTemp / 10f else null
-        val voltageMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 }
+        val rawVoltage = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+        val voltageMv = normalizeVoltageMv(rawVoltage)
         val tech = intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY)?.takeIf { it.isNotBlank() }
 
-        val currentNow = readValidIntProp(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-        val currentAvg = readValidIntProp(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
-        val chargeCounter = readValidIntProp(bm, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        val rawCurrentNow = readRawIntProp(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        val currentNow = normalizeCurrentMicroAmps(rawCurrentNow)
+        val rawCurrentAvg = readRawIntProp(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
+        val currentAvg = normalizeCurrentMicroAmps(rawCurrentAvg)
+        val chargeCounter = readRawIntProp(bm, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
             ?.takeIf { it > 0 }
         val energyCounter = runCatching {
             bm?.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
@@ -71,8 +74,19 @@ object BatteryDiagnosticsEngine {
         val powerSave = runCatching { pm?.isPowerSaveMode }.getOrNull()
 
         val notes = mutableListOf<String>()
+        if (voltageMv == null) {
+            notes += if (rawVoltage > 0) {
+                "Raw voltage reading ($rawVoltage) is outside realistic smartphone battery bounds (1000–15000 mV) and was hidden as Unavailable."
+            } else {
+                "Battery voltage was not reported by this device/firmware."
+            }
+        }
         if (currentNow == null) {
-            notes += "Instantaneous current (CURRENT_NOW) is not reported by this device firmware — this is a platform limitation, not a battery fault."
+            notes += if (rawCurrentNow != null && rawCurrentNow != 0 && rawCurrentNow != Int.MIN_VALUE) {
+                "Instantaneous current reading appears invalid/implausible for a running device and was marked Unavailable."
+            } else {
+                "Instantaneous current (CURRENT_NOW) is not reported by this device firmware — this is a platform limitation, not a battery fault."
+            }
         }
         if (chargeCounter == null) {
             notes += "Coulomb charge counter is unavailable or unsupported by this OEM."
@@ -121,24 +135,54 @@ object BatteryDiagnosticsEngine {
         else -> "On Battery"
     }
 
+    /**
+     * Filters bogus battery voltage readings (e.g., 3 mV stub readings on some devices/ROMs).
+     * Handles standard millivolts (1000..15000 mV) and microvolts (1_000_000..15_000_000 µV).
+     */
+    internal fun normalizeVoltageMv(rawVoltage: Int?): Int? {
+        if (rawVoltage == null || rawVoltage <= 0) return null
+        return when {
+            rawVoltage in 1_000..15_000 -> rawVoltage
+            rawVoltage in 1_000_000..15_000_000 -> rawVoltage / 1_000
+            else -> null
+        }
+    }
+
+    /**
+     * Filters physically implausible CURRENT_NOW/CURRENT_AVERAGE readings (e.g. 0.2 mA stub values
+     * or integer sentinel constants). Valid range: 1 mA .. 30 A (1_000 .. 30_000_000 µA).
+     */
+    internal fun normalizeCurrentMicroAmps(rawUa: Int?): Int? {
+        if (rawUa == null || rawUa == 0 || rawUa == Int.MIN_VALUE || rawUa == Int.MAX_VALUE) return null
+        val absUa = kotlin.math.abs(rawUa.toLong())
+        return if (absUa in 1_000L..30_000_000L) rawUa else null
+    }
+
     internal fun evaluateStatus(
         health: Int,
         tempC: Float?,
         percent: Int?
-    ): Pair<DiagnosticCheckStatus, String> = when {
-        health == BatteryManager.BATTERY_HEALTH_DEAD ||
-            health == BatteryManager.BATTERY_HEALTH_OVERHEAT ||
-            health == BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE ||
-            health == BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE ->
-            DiagnosticCheckStatus.WARN to "Android reports battery health '${formatHealth(health)}'. Inspect charging hardware and let the device cool if warm."
-        tempC != null && tempC >= 45f ->
-            DiagnosticCheckStatus.WARN to String.format(Locale.US, "Battery temperature is elevated (%.1f °C).", tempC)
-        percent == null && health == BatteryManager.BATTERY_HEALTH_UNKNOWN ->
-            DiagnosticCheckStatus.UNAVAILABLE to "Battery telemetry was not exposed by this device/emulator."
-        tempC != null && tempC >= 40f ->
-            DiagnosticCheckStatus.INFO to String.format(Locale.US, "Battery is mildly warm (%.1f °C), common during fast charging or heavy load.", tempC)
-        else ->
-            DiagnosticCheckStatus.PASS to "Battery telemetry appears within nominal operating bounds."
+    ): Pair<DiagnosticCheckStatus, String> {
+        val healthText = formatHealth(health)
+        return when {
+            health == BatteryManager.BATTERY_HEALTH_DEAD ||
+                health == BatteryManager.BATTERY_HEALTH_OVERHEAT ||
+                health == BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE ||
+                health == BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE ->
+                DiagnosticCheckStatus.WARN to "Health: $healthText. Inspect charging hardware and let the device cool if warm."
+            tempC != null && tempC >= 45f ->
+                DiagnosticCheckStatus.WARN to String.format(Locale.US, "Health: %s — Battery temperature is elevated (%.1f °C).", healthText, tempC)
+            percent == null && health == BatteryManager.BATTERY_HEALTH_UNKNOWN ->
+                DiagnosticCheckStatus.UNAVAILABLE to "Battery telemetry was not exposed by this device/emulator."
+            percent != null && percent <= 5 ->
+                DiagnosticCheckStatus.WARN to "Health: $healthText - Charge Low, please plug in ($percent%)."
+            percent != null && percent <= 15 ->
+                DiagnosticCheckStatus.INFO to "Health: $healthText - Charge Low, please plug in ($percent%)."
+            tempC != null && tempC >= 40f ->
+                DiagnosticCheckStatus.INFO to String.format(Locale.US, "Health: %s — Battery is mildly warm (%.1f °C), common during fast charging or heavy load.", healthText, tempC)
+            else ->
+                DiagnosticCheckStatus.PASS to "Health: $healthText — Battery telemetry appears within nominal operating bounds."
+        }
     }
 
     internal fun formatMicroAmps(ua: Int?): String {
@@ -146,7 +190,7 @@ object BatteryDiagnosticsEngine {
         return String.format(Locale.US, "%.1f mA", ua / 1000.0)
     }
 
-    private fun readValidIntProp(bm: BatteryManager?, propId: Int): Int? = runCatching {
+    private fun readRawIntProp(bm: BatteryManager?, propId: Int): Int? = runCatching {
         bm?.getIntProperty(propId)
-    }.getOrNull()?.takeIf { it != Int.MIN_VALUE && it != 0 }
+    }.getOrNull()
 }

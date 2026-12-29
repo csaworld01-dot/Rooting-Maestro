@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.UiDesignMode
+import com.example.data.model.UserRole
 import com.example.ui.components.DesignModeSelectorRow
 import com.example.ui.components.RiskBadge
 import com.example.ui.viewmodel.MaestroUiState
@@ -47,6 +50,7 @@ fun MaterialHelpScreen(
     state: MaestroUiState,
     onSelectDesignMode: (UiDesignMode) -> Unit,
     onSelectDarkPref: (MaterialDarkPref) -> Unit,
+    onSelectUserRole: (UserRole) -> Unit = {},
     onToggleBiosScanlines: () -> Unit,
     onToggleLegacySu: () -> Unit,
     onResetProgress: () -> Unit,
@@ -107,6 +111,32 @@ fun MaterialHelpScreen(
                                 )
                             }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "Who Are You? (Home Layout)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            UserRole.entries.forEach { role ->
+                                FilterChip(
+                                    selected = state.userRole == role,
+                                    onClick = { onSelectUserRole(role) },
+                                    label = { Text(role.title, maxLines = 1) },
+                                    modifier = Modifier.testTag("settings_role_${role.id}")
+                                )
+                            }
+                        }
+                        Text(
+                            text = state.userRole.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Row(
                             modifier = Modifier.fillMaxWidth(),

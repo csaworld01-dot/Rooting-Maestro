@@ -19,14 +19,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Security
@@ -102,6 +108,7 @@ fun MaterialMaestroApp(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
+        val isShortLandscape = maxHeight < 520.dp
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -266,22 +273,51 @@ fun MaterialMaestroApp(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxHeight()
                     ) {
-                        materialTabs.forEach { spec ->
-                            val selected = state.activeMaterialTab == spec.tab
+                        Column(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = if (isShortLandscape) 2.dp else 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(if (isShortLandscape) 0.dp else 2.dp)
+                        ) {
+                            materialTabs.forEach { spec ->
+                                val selected = state.activeMaterialTab == spec.tab &&
+                                    !(spec.tab == MaterialTab.HOME && state.activeTechnicianSection != null)
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        if (spec.tab == MaterialTab.HOME) viewModel.selectTechnicianSection(null)
+                                        viewModel.selectMaterialTab(spec.tab)
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) spec.selectedIcon else spec.unselectedIcon,
+                                            contentDescription = spec.tab.label
+                                        )
+                                    },
+                                    label = { Text(spec.tab.label, maxLines = 1) },
+                                    alwaysShowLabel = true,
+                                    modifier = Modifier.testTag("rail_tab_${spec.tab.name.lowercase()}")
+                                )
+                            }
+                            val toolkitSelected = state.activeMaterialTab == MaterialTab.HOME &&
+                                state.activeTechnicianSection != null
                             NavigationRailItem(
-                                selected = selected,
+                                selected = toolkitSelected,
                                 onClick = {
-                                    if (spec.tab == MaterialTab.HOME) viewModel.selectTechnicianSection(null)
-                                    viewModel.selectMaterialTab(spec.tab)
+                                    viewModel.selectMaterialTab(MaterialTab.HOME)
+                                    viewModel.selectTechnicianSection(TechnicianSection.TECHNICIAN_REPORT)
                                 },
                                 icon = {
                                     Icon(
-                                        imageVector = if (selected) spec.selectedIcon else spec.unselectedIcon,
-                                        contentDescription = spec.tab.label
+                                        imageVector = if (toolkitSelected) Icons.Filled.Build else Icons.Outlined.Build,
+                                        contentDescription = "Technician Toolkit"
                                     )
                                 },
-                                label = { Text(spec.tab.label) },
-                                modifier = Modifier.testTag("rail_tab_${spec.tab.name.lowercase()}")
+                                label = { Text("Toolkit", maxLines = 1) },
+                                alwaysShowLabel = true,
+                                modifier = Modifier.testTag("rail_tab_toolkit")
                             )
                         }
                     }
@@ -304,6 +340,10 @@ fun MaterialMaestroApp(
                                     onToggleShellAsRoot = viewModel::setShellRunAsRoot,
                                     onClearShellHistory = viewModel::clearShellHistory,
                                     onVerifyShellSession = viewModel::verifyShellSessionPrivilege,
+                                    onRunTerminalCommand = viewModel::runTerminalCommand,
+                                    onStopTerminalCommand = viewModel::stopTerminalCommand,
+                                    onClearTerminal = viewModel::clearTerminal,
+                                    onResetTerminal = viewModel::resetTerminalSession,
                                     onOpenTechnicianSection = viewModel::selectTechnicianSection
                                 )
                                 TechnicianSection.TECHNICIAN_REPORT -> MaterialTechnicianReportScreen(
@@ -451,6 +491,7 @@ fun MaterialMaestroApp(
                                 state = state,
                                 onSelectDesignMode = viewModel::setDesignMode,
                                 onSelectDarkPref = viewModel::setDarkPref,
+                                onSelectUserRole = viewModel::setUserRole,
                                 onToggleBiosScanlines = viewModel::toggleBiosScanlines,
                                 onToggleLegacySu = viewModel::toggleLegacySu,
                                 onResetProgress = viewModel::resetProgress
