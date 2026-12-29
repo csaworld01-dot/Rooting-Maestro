@@ -58,8 +58,8 @@ data class SnapshotDiffItem(
  */
 object SystemSnapshotEngine {
 
-    const val EXPORT_DIR = "/sdcard/RootingMaestro/snapshots"
-    private const val INTERNAL_DIR = "snapshots"
+    const val EXPORT_DIR = MaestroStorage.SNAPSHOTS_DIR
+    private const val INTERNAL_DIR = MaestroStorage.SUB_SNAPSHOTS
 
     suspend fun captureLive(
         label: String,
@@ -134,28 +134,16 @@ object SystemSnapshotEngine {
 
     fun exportSnapshotToSdcard(context: Context, suPath: String?, snapshot: SystemSnapshot): Result<String> {
         val fileName = "${snapshot.id}.json"
-        val dest = "$EXPORT_DIR/$fileName"
         val json = toJson(snapshot)
-        return runCatching {
-            if (!suPath.isNullOrBlank()) {
-                val cmd = "mkdir -p ${shellSingleQuote(EXPORT_DIR)} && cat <<'MAESTRO_SNAP_EOF' > ${shellSingleQuote(dest)}\n$json\nMAESTRO_SNAP_EOF\n"
-                val out = runSuScriptCompat(suPath, cmd, timeoutSec = 10L)
-                if (out.exitCode == 0) return@runCatching dest
-            }
-            if (!AndroidApiCompatEngine.useScopedStorageApi29()) {
-                val legacyDir = File(EXPORT_DIR)
-                if (legacyDir.mkdirs() || legacyDir.canWrite()) {
-                    val legacyDest = File(legacyDir, fileName)
-                    if (runCatching { legacyDest.writeText(json, Charsets.UTF_8) }.isSuccess) {
-                        return@runCatching legacyDest.absolutePath
-                    }
-                }
-            }
-            val fallbackDir = File(context.getExternalFilesDir(null) ?: context.filesDir, INTERNAL_DIR)
-            fallbackDir.mkdirs()
-            val fallbackFile = File(fallbackDir, fileName)
-            fallbackFile.writeText(json, Charsets.UTF_8)
-            fallbackFile.absolutePath
+        return MaestroStorage.writeTextWithPrivilegedFallback(
+            context = context,
+            subDir = MaestroStorage.SUB_SNAPSHOTS,
+            fileName = fileName,
+            content = json,
+            suPath = suPath,
+            shizukuReady = false
+        ).map { (path, warning) ->
+            if (warning != null) "$path (WARNING: $warning)" else path
         }
     }
 

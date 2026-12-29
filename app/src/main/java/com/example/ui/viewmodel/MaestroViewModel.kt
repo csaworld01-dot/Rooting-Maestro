@@ -63,6 +63,9 @@ import com.example.data.repository.MaestroSuReleaseInstaller
 import com.example.data.repository.ModuleStoreService
 import com.example.data.model.ShellExecutionBackend
 import com.example.data.model.ShizukuAccessState
+import com.example.data.repository.FileManagerTabController
+import com.example.data.repository.FileManagerTabsState
+import com.example.data.repository.MaestroStorage
 import com.example.data.repository.PartitionVaultManager
 import com.example.data.repository.RootShellManager
 import com.example.data.repository.ShizukuShellManager
@@ -155,7 +158,10 @@ data class MaestroUiState(
     val partitionVaultState: PartitionVaultState = PartitionVaultState(),
     // Life Saver Feature 7: 3-Stage Bootloop Stopper
     val bootloopStopperStatus: BootloopStopperStatus = BootloopStopperStatus(),
-    val bootloopStopperBusy: Boolean = false
+    val bootloopStopperBusy: Boolean = false,
+    // v1.3.9b: Persistent browser tabs & storage migration status
+    val fileManagerTabsState: FileManagerTabsState = FileManagerTabController.initial(MaestroStorage.BASE_DIR),
+    val storageFallbackWarning: String? = null
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -191,6 +197,7 @@ data class MaestroUiState(
 sealed interface MaestroUiEvent {
     data class CopyCommand(val command: String, val label: String) : MaestroUiEvent
     data class ShowMessage(val message: String) : MaestroUiEvent
+    data class ShowToast(val message: String) : MaestroUiEvent
     data class OpenUrl(val url: String) : MaestroUiEvent
     data class DownloadFile(val url: String, val fileName: String, val title: String) : MaestroUiEvent
 }
@@ -206,17 +213,22 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     private val initialReport = deviceInfoProvider.inspectDevice()
     private val initialMatch = ExactFileMatcher.match(initialReport, RootEngine.MAGISK)
+    private val initialHomePath = MaestroStorage.defaultHomePath(application.applicationContext)
     private val _uiState = MutableStateFlow(
         MaestroUiState(
             deviceReport = initialReport,
             exactMatch = initialMatch,
-            steps = DeviceAwareGuideEngine.tailorSteps(initialReport, initialMatch, RootEngine.MAGISK)
+            steps = DeviceAwareGuideEngine.tailorSteps(initialReport, initialMatch, RootEngine.MAGISK),
+            fileManagerTabsState = FileManagerTabController.initial(initialHomePath)
         )
     )
     val uiState: StateFlow<MaestroUiState> = _uiState.asStateFlow()
 
     private val _events = MutableSharedFlow<MaestroUiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<MaestroUiEvent> = _events.asSharedFlow()
+
+    private var storageMigrationStarted = false
+    private var storageMigrationCompleted = false
 
     init {
         shizukuShellManager.registerListeners {
@@ -229,6 +241,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             preferences.settingsFlow.collect { stored ->
+                storageMigrationCompleted = stored.storageMigratedV139b
                 _uiState.update { state ->
                     val report = state.deviceReport
                     val updatedMatch = report?.let { ExactFileMatcher.match(it, stored.selectedEngine) }
@@ -250,8 +263,53 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         AndroidApiCompatEngine.setRuntimeCapOverride(stored.apiCapOverride)
                     }
                 }
+                if (!stored.storageMigratedV139b && !storageMigrationStarted) {
+                    storageMigrationStarted = true
+                    runLegacyStorageMigration()
+                }
             }
         }
+    }
+
+    private fun runLegacyStorageMigration(forceRetry: Boolean = false) {
+        if (storageMigrationCompleted && !forceRetry) return
+        viewModelScope.launch {
+            val state = _uiState.value
+            val suPath = if (state.rootAccess.status == RootStatusLevel.GRANTED) state.rootAccess.suPathFound else null
+            val res = MaestroStorage.migrateLegacyFilesIfNeeded(
+                context = getApplication(),
+                suPath = suPath,
+                shizukuReady = state.shizukuState.isReady
+            )
+            if (res.shouldMarkComplete) {
+                storageMigrationCompleted = true
+                preferences.setStorageMigratedV139b(true)
+            }
+            _uiState.update {
+                it.copy(
+                    storageFallbackWarning = res.warning,
+                    fileManagerTabsState = if (it.fileManagerTabsState.tabs.size == 1 &&
+                        it.fileManagerTabsState.activeTab.history.size == 1 &&
+                        it.fileManagerTabsState.activeTab.path != res.targetRoot &&
+                        res.movedCount > 0
+                    ) {
+                        FileManagerTabController.initial(res.targetRoot)
+                    } else {
+                        it.fileManagerTabsState
+                    }
+                )
+            }
+            res.toastMessage?.let { toast ->
+                _events.emit(MaestroUiEvent.ShowToast(toast))
+            }
+            if (res.warning != null && res.toastMessage == null) {
+                _events.emit(MaestroUiEvent.ShowMessage(res.warning))
+            }
+        }
+    }
+
+    fun updateFileManagerTabs(transform: (FileManagerTabsState) -> FileManagerTabsState) {
+        _uiState.update { it.copy(fileManagerTabsState = transform(it.fileManagerTabsState)) }
     }
 
     fun setDesignMode(mode: UiDesignMode) {

@@ -29,7 +29,8 @@ data class StoredSettings(
     val devFlagUnlocked: Boolean = false,
     val legacySuEnabled: Boolean = false,
     val maestroGithubRepo: String = "",
-    val apiCapOverride: Int = 0
+    val apiCapOverride: Int = 0,
+    val storageMigratedV139b: Boolean = false
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -46,6 +47,7 @@ class MaestroPreferences(private val context: Context) {
         val LEGACY_SU_ENABLED = booleanPreferencesKey("legacy_su_enabled")
         val MAESTRO_GITHUB_REPO = stringPreferencesKey("maestro_github_repo")
         val API_CAP_OVERRIDE = intPreferencesKey("api_cap_override")
+        val STORAGE_MIGRATED_V139B = booleanPreferencesKey("storage_migrated_v139b")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -60,7 +62,8 @@ class MaestroPreferences(private val context: Context) {
             devFlagUnlocked = prefs[Keys.DEV_FLAG_UNLOCKED] ?: false,
             legacySuEnabled = prefs[Keys.LEGACY_SU_ENABLED] ?: false,
             maestroGithubRepo = prefs[Keys.MAESTRO_GITHUB_REPO] ?: "",
-            apiCapOverride = prefs[Keys.API_CAP_OVERRIDE] ?: 0
+            apiCapOverride = prefs[Keys.API_CAP_OVERRIDE] ?: 0,
+            storageMigratedV139b = prefs[Keys.STORAGE_MIGRATED_V139B] ?: false
         )
     }
 
@@ -98,6 +101,10 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setApiCapOverride(cap: Int) {
         context.maestroDataStore.edit { it[Keys.API_CAP_OVERRIDE] = cap.coerceAtLeast(0) }
+    }
+
+    suspend fun setStorageMigratedV139b(done: Boolean) {
+        context.maestroDataStore.edit { it[Keys.STORAGE_MIGRATED_V139B] = done }
     }
 
     suspend fun toggleStepCompleted(stepId: String) {

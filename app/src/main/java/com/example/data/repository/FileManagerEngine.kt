@@ -104,10 +104,15 @@ object FileManagerEngine {
         val extRoot = runCatching { Environment.getExternalStorageDirectory().absolutePath }
             .getOrDefault("/storage/emulated/0")
         val appFiles = runCatching { context.filesDir.absolutePath }.getOrDefault("/data/data")
+        val maestroHome = MaestroStorage.defaultHomePath(context)
         return listOf(
+            FileBookmark("Maestro", maestroHome),
+            FileBookmark("Backups", MaestroStorage.BACKUPS_DIR),
+            FileBookmark("Exports", MaestroStorage.EXPORTS_DIR),
+            FileBookmark("Logs", MaestroStorage.LOGS_DIR),
+            FileBookmark("Snapshots", MaestroStorage.SNAPSHOTS_DIR),
             FileBookmark("Storage", extRoot),
             FileBookmark("Downloads", "$extRoot/Download"),
-            FileBookmark("Maestro", "$extRoot/RootingMaestro"),
             FileBookmark("App Files", appFiles),
             FileBookmark("Root /", "/", requiresPrivilege = true),
             FileBookmark("/system", "/system", requiresPrivilege = true),

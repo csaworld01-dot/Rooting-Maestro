@@ -27,7 +27,8 @@ data class PropApplyResult(
  */
 object SystemPropTweaker {
 
-    const val BACKUP_DIR = "/sdcard/RootingMaestro/backups"
+    const val BACKUP_DIR = MaestroStorage.BACKUPS_DIR
+    const val LEGACY_BACKUP_DIR = "${MaestroStorage.LEGACY_ROOT_DIR}/backups"
     const val CUSTOM_PROP_FILE = "/data/adb/maestro/props/custom.prop"
     const val SERVICE_HOOK_PATH = "/data/adb/service.d/08-maestro-props.sh"
 
@@ -95,12 +96,15 @@ object SystemPropTweaker {
     suspend fun listBackups(suPath: String): List<String> = withContext(Dispatchers.IO) {
         val out = runSuScriptCompat(
             suPath,
-            "ls -1t $BACKUP_DIR/props_*.bak 2>/dev/null | head -n 20",
+            "ls -1t $BACKUP_DIR/props_*.bak $LEGACY_BACKUP_DIR/props_*.bak 2>/dev/null | head -n 20",
             timeoutSec = 10L
         )
         out.stdout.lineSequence()
             .map { it.trim() }
-            .filter { it.startsWith("$BACKUP_DIR/") && SAFE_BACKUP_NAME_REGEX.matches(it.substringAfterLast('/')) }
+            .filter {
+                (it.startsWith("$BACKUP_DIR/") || it.startsWith("$LEGACY_BACKUP_DIR/")) &&
+                    SAFE_BACKUP_NAME_REGEX.matches(it.substringAfterLast('/'))
+            }
             .toList()
     }
 
@@ -141,14 +145,19 @@ object SystemPropTweaker {
 
         val script = """
             set -e
-            mkdir -p "$BACKUP_DIR"
-            echo "# Rooting Maestro auto-backup $stamp" > "$backupPath"
-            getprop >> "$backupPath"
-            if [ -f "$CUSTOM_PROP_FILE" ]; then
-              echo "# --- custom.prop ---" >> "$backupPath"
-              cat "$CUSTOM_PROP_FILE" >> "$backupPath"
+            TARGET_DIR="$BACKUP_DIR"
+            if ! mkdir -p "${'$'}TARGET_DIR" 2>/dev/null || ! (touch "${'$'}TARGET_DIR/.rm_probe" 2>/dev/null && rm -f "${'$'}TARGET_DIR/.rm_probe"); then
+              TARGET_DIR="$LEGACY_BACKUP_DIR"
+              mkdir -p "${'$'}TARGET_DIR"
             fi
-            echo "BACKUP=$backupPath"
+            BACKUP_PATH="${'$'}TARGET_DIR/props_$stamp.bak"
+            echo "# Rooting Maestro auto-backup $stamp" > "${'$'}BACKUP_PATH"
+            getprop >> "${'$'}BACKUP_PATH"
+            if [ -f "$CUSTOM_PROP_FILE" ]; then
+              echo "# --- custom.prop ---" >> "${'$'}BACKUP_PATH"
+              cat "$CUSTOM_PROP_FILE" >> "${'$'}BACKUP_PATH"
+            fi
+            echo "BACKUP=${'$'}BACKUP_PATH"
             APPLIED_RP=0
             if command -v resetprop >/dev/null 2>&1; then
               resetprop $qKey $qVal && APPLIED_RP=1
@@ -173,18 +182,25 @@ object SystemPropTweaker {
                 IllegalStateException("Failed to update prop$backupNote: $detail")
             )
         }
+        val actualBackup = out.stdout.lineSequence()
+            .firstOrNull { it.startsWith("BACKUP=") }
+            ?.removePrefix("BACKUP=")
+            ?.trim()
+            .orEmpty()
+            .ifBlank { backupPath }
         val usedRp = out.stdout.contains("RP=1")
         val persisted = out.stdout.contains("PERSIST=1")
         val method = if (usedRp) "resetprop" else "setprop fallback"
         val persistNote = if (persisted) " + persisted via service.d" else " (temporary until reboot)"
+        val fallbackNote = if (!actualBackup.startsWith("$BACKUP_DIR/")) " [fallback path]" else ""
         Result.success(
             PropApplyResult(
                 key = key,
                 value = value,
-                backupPath = backupPath,
+                backupPath = actualBackup,
                 appliedViaResetprop = usedRp,
                 persistedToServiceD = persisted,
-                message = "Saved backup & applied $key via $method$persistNote."
+                message = "Saved backup & applied $key via $method$persistNote.$fallbackNote"
             )
         )
     }

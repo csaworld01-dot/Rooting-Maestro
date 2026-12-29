@@ -36,8 +36,9 @@ data class PartitionDumpResult(
  */
 object PartitionVaultManager {
 
-    const val BACKUP_DIR = "/sdcard/RootingMaestro/backups"
+    const val BACKUP_DIR = MaestroStorage.BACKUPS_DIR
     const val LEGACY_BACKUP_DIR = "/sdcard/MaestroBackups"
+    const val LEGACY_ROOTING_MAESTRO_BACKUP_DIR = "${MaestroStorage.LEGACY_ROOT_DIR}/backups"
 
     private val SAFE_NAME_REGEX = Regex("^[A-Za-z0-9_-]+$")
     private val SAFE_FILE_REGEX = Regex("^[A-Za-z0-9._-]+\\.img$")
@@ -61,7 +62,7 @@ object PartitionVaultManager {
 
     internal fun resolveSafeBackupPath(backup: PartitionBackupEntry): String? {
         if (!SAFE_FILE_REGEX.matches(backup.fileName)) return null
-        val allowedPrefixes = listOf("$BACKUP_DIR/", "$LEGACY_BACKUP_DIR/")
+        val allowedPrefixes = (listOf("$BACKUP_DIR/") + MaestroStorage.LEGACY_BACKUP_DIRS.map { "$it/" }).distinct()
         if (allowedPrefixes.any { backup.filePath == "$it${backup.fileName}" }) {
             return backup.filePath
         }
@@ -91,7 +92,7 @@ object PartitionVaultManager {
               done
             fi
             mkdir -p "$BACKUP_DIR" 2>/dev/null || true
-            for BDIR in "$BACKUP_DIR" "$LEGACY_BACKUP_DIR"; do
+            for BDIR in "$BACKUP_DIR" "$LEGACY_ROOTING_MAESTRO_BACKUP_DIR" "$LEGACY_BACKUP_DIR"; do
               [ -d "${'$'}BDIR" ] || continue
               for F in "${'$'}BDIR"/*.img; do
                 [ -f "${'$'}F" ] || continue
@@ -201,33 +202,43 @@ object PartitionVaultManager {
         val safeDevice = deviceCode.replace(Regex("[^A-Za-z0-9_-]"), "").lowercase().ifBlank { "device" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "${entry.name}_stock_${safeDevice}_$stamp.img"
-        val outPath = "$BACKUP_DIR/$fileName"
-        val tmpPath = "$outPath.part"
+        val outPathPrimary = "$BACKUP_DIR/$fileName"
+        val fallbackOutPath = "$LEGACY_ROOTING_MAESTRO_BACKUP_DIR/$fileName"
         val escapedBlock = entry.blockPath.replace("'", "'\\''")
 
         val script = """
             set -e
-            mkdir -p "$BACKUP_DIR"
-            rm -f "$tmpPath"
-            if ! dd if='$escapedBlock' of="$tmpPath" bs=4194304 2>/dev/null; then
-              dd if='$escapedBlock' of="$tmpPath" bs=1048576
+            TARGET_DIR="$BACKUP_DIR"
+            USED_FALLBACK=0
+            if ! mkdir -p "${'$'}TARGET_DIR" 2>/dev/null || ! (touch "${'$'}TARGET_DIR/.rm_probe" 2>/dev/null && rm -f "${'$'}TARGET_DIR/.rm_probe"); then
+              TARGET_DIR="$LEGACY_ROOTING_MAESTRO_BACKUP_DIR"
+              mkdir -p "${'$'}TARGET_DIR"
+              USED_FALLBACK=1
+            fi
+            OUT_PATH="${'$'}TARGET_DIR/$fileName"
+            TMP_PATH="${'$'}OUT_PATH.part"
+            rm -f "${'$'}TMP_PATH"
+            if ! dd if='$escapedBlock' of="${'$'}TMP_PATH" bs=4194304 2>/dev/null; then
+              dd if='$escapedBlock' of="${'$'}TMP_PATH" bs=1048576
             fi
             sync
-            mv -f "$tmpPath" "$outPath"
-            SZ="${'$'}(wc -c < "$outPath" | tr -d ' ')"
+            mv -f "${'$'}TMP_PATH" "${'$'}OUT_PATH"
+            SZ="${'$'}(wc -c < "${'$'}OUT_PATH" | tr -d ' ')"
             if command -v sha256sum >/dev/null 2>&1; then
               SRC_HASH="${'$'}(sha256sum '$escapedBlock' | cut -d' ' -f1)"
-              BAK_HASH="${'$'}(sha256sum "$outPath" | cut -d' ' -f1)"
+              BAK_HASH="${'$'}(sha256sum "${'$'}OUT_PATH" | cut -d' ' -f1)"
             elif command -v toybox >/dev/null 2>&1; then
               SRC_HASH="${'$'}(toybox sha256sum '$escapedBlock' | cut -d' ' -f1)"
-              BAK_HASH="${'$'}(toybox sha256sum "$outPath" | cut -d' ' -f1)"
+              BAK_HASH="${'$'}(toybox sha256sum "${'$'}OUT_PATH" | cut -d' ' -f1)"
             else
               SRC_HASH=""
               BAK_HASH=""
             fi
             if [ -n "${'$'}BAK_HASH" ]; then
-              echo "${'$'}BAK_HASH  $fileName" > "$outPath.sha256"
+              echo "${'$'}BAK_HASH  $fileName" > "${'$'}OUT_PATH.sha256"
             fi
+            echo "OUT_PATH=${'$'}OUT_PATH"
+            echo "USED_FALLBACK=${'$'}USED_FALLBACK"
             echo "OUT_SIZE=${'$'}SZ"
             echo "SRC_SHA=${'$'}SRC_HASH"
             echo "BAK_SHA=${'$'}BAK_HASH"
@@ -240,12 +251,14 @@ object PartitionVaultManager {
             )
         }
 
+        var outPath = outPathPrimary
         var outSize = 0L
         var srcSha = ""
         var bakSha = ""
         res.stdout.lineSequence().forEach { raw ->
             val line = raw.trim()
             when {
+                line.startsWith("OUT_PATH=") -> outPath = line.removePrefix("OUT_PATH=").trim().ifBlank { fallbackOutPath }
                 line.startsWith("OUT_SIZE=") -> outSize = line.removePrefix("OUT_SIZE=").trim().toLongOrNull() ?: 0L
                 line.startsWith("SRC_SHA=") -> srcSha = SHA256_REGEX.find(line)?.groupValues?.get(1).orEmpty().lowercase()
                 line.startsWith("BAK_SHA=") -> bakSha = SHA256_REGEX.find(line)?.groupValues?.get(1).orEmpty().lowercase()

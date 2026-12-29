@@ -31,7 +31,7 @@ enum class LogFilter(val label: String) {
  */
 object LiveLogViewerEngine {
 
-    const val EXPORT_DIR = "/sdcard/RootingMaestro/logs"
+    const val EXPORT_DIR = MaestroStorage.LOGS_DIR
     const val MAX_BUFFERED_LINES = 600
 
     private val ERROR_REGEX = Regex("(\\sE/|\\sF/|\\berror\\b|\\bfail(ed)?\\b|\\bpanic\\b|\\boops\\b|avc:\\s*denied|segfault)", RegexOption.IGNORE_CASE)
@@ -104,36 +104,15 @@ object LiveLogViewerEngine {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "maestro_${source.label}_$stamp.txt"
         val content = lines.joinToString("\n") + "\n"
-
-        // Always write to app-private cache first so root can move/copy without shell injection.
-        val tempFile = File(context.cacheDir, fileName)
-        runCatching { tempFile.writeText(content) }.getOrElse { err ->
-            return@withContext Result.failure(IllegalStateException("Failed staging export: ${err.message}"))
-        }
-
-        val targetPath = "$EXPORT_DIR/$fileName"
-        try {
-            if (!suPath.isNullOrBlank()) {
-                val out = runSuScriptCompat(
-                    suPath,
-                    "mkdir -p '$EXPORT_DIR' && cp ${shellSingleQuote(tempFile.absolutePath)} '$targetPath' && chmod 644 '$targetPath'",
-                    timeoutSec = 15L
-                )
-                if (out.exitCode == 0) {
-                    return@withContext Result.success(targetPath)
-                }
-            }
-
-            // Non-root fallback: app-specific external directory (zero storage permission required).
-            val extDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
-            return@withContext runCatching {
-                extDir.mkdirs()
-                val fallbackFile = File(extDir, fileName)
-                tempFile.copyTo(fallbackFile, overwrite = true)
-                fallbackFile.absolutePath
-            }
-        } finally {
-            runCatching { tempFile.delete() }
+        MaestroStorage.writeTextWithPrivilegedFallback(
+            context = context,
+            subDir = MaestroStorage.SUB_LOGS,
+            fileName = fileName,
+            content = content,
+            suPath = suPath,
+            shizukuReady = false
+        ).map { (path, warning) ->
+            if (warning != null) "$path (WARNING: $warning)" else path
         }
     }
 }

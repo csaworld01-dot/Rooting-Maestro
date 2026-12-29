@@ -246,7 +246,8 @@ fun AwardBiosRootShell(
                         state = state,
                         onRefreshShizuku = viewModel::refreshShizukuStatus,
                         onRequestShizuku = viewModel::requestShizukuPermission,
-                        onCopyText = viewModel::copyCommand
+                        onCopyText = viewModel::copyCommand,
+                        onUpdateTabs = viewModel::updateFileManagerTabs
                     )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,

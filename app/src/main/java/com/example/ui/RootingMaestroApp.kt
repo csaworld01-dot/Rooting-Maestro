@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -31,11 +32,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.UiDesignMode
+import com.example.data.repository.MaestroStorage
 import com.example.ui.screens.bios.AwardBiosRootShell
 import com.example.ui.screens.material.MaterialMaestroApp
 import com.example.ui.theme.RootingMaestroTheme
 import com.example.ui.viewmodel.MaestroUiEvent
 import com.example.ui.viewmodel.MaestroViewModel
+import java.io.File
 
 @Composable
 fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
@@ -122,6 +125,9 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                         duration = SnackbarDuration.Short
                     )
                 }
+                is MaestroUiEvent.ShowToast -> {
+                    Toast.makeText(context, event.message, Toast.LENGTH_LONG).show()
+                }
                 is MaestroUiEvent.OpenUrl -> {
                     runCatching {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(event.url)).apply {
@@ -137,14 +143,26 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                     }
                 }
                 is MaestroUiEvent.DownloadFile -> {
+                    val primaryDownloadDir = File(MaestroStorage.DOWNLOADS_DIR)
+                    val useMaestroMedia = MaestroStorage.probeWritable(primaryDownloadDir)
+                    val safeName = event.fileName.replace(Regex("[/\\\\]"), "_").ifBlank { "download.bin" }
+                    val destLabel = if (useMaestroMedia) {
+                        "Android/media/com.rootingmaestro/downloads/$safeName"
+                    } else {
+                        "Downloads/$safeName (fallback: Android/media not writable)"
+                    }
                     val queued = runCatching {
                         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
                             ?: error("DownloadManager unavailable")
                         val request = DownloadManager.Request(Uri.parse(event.url)).apply {
                             setTitle(event.title)
-                            setDescription("Downloading ${event.fileName}")
+                            setDescription("Downloading $safeName")
                             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                            setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, event.fileName)
+                            if (useMaestroMedia) {
+                                setDestinationUri(Uri.fromFile(File(primaryDownloadDir, safeName)))
+                            } else {
+                                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+                            }
                             setAllowedOverMetered(true)
                             setAllowedOverRoaming(true)
                         }
@@ -154,7 +172,7 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     if (queued) {
                         snackbarHostState.showSnackbar(
-                            message = "Downloading ${event.fileName} to Downloads/",
+                            message = "Downloading to $destLabel",
                             duration = SnackbarDuration.Short
                         )
                     } else {

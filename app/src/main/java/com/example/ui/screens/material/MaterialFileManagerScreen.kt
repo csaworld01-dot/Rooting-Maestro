@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
@@ -61,11 +64,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,8 +83,12 @@ import com.example.data.repository.FileAccessBackend
 import com.example.data.repository.FileClipboard
 import com.example.data.repository.FileEntry
 import com.example.data.repository.FileManagerEngine
+import com.example.data.repository.FileManagerTabController
+import com.example.data.repository.FileManagerTabsState
+import com.example.data.repository.MaestroStorage
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.MaestroUiState
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -89,29 +97,42 @@ fun MaterialFileManagerSection(
     onRefreshShizuku: () -> Unit,
     onRequestShizuku: () -> Unit,
     onCopyText: (String, String) -> Unit,
+    onUpdateTabs: ((FileManagerTabsState) -> FileManagerTabsState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val bookmarks = remember(context) { FileManagerEngine.defaultBookmarks(context) }
+    val homePath = remember(bookmarks) {
+        bookmarks.firstOrNull()?.path ?: MaestroStorage.defaultHomePath(context)
+    }
     val rootGranted = state.rootAccess.status == RootStatusLevel.GRANTED
     val shizukuReady = state.shizukuState.isReady
     val suPath = state.rootAccess.suPathFound
 
-    var preferredBackend by rememberSaveable { mutableStateOf(FileAccessBackend.AUTO) }
+    val tabsState = state.fileManagerTabsState
+    val activeTab = tabsState.activeTab
+    val activeTabId = activeTab.id
+    val currentPath = activeTab.path
+    val preferredBackend = activeTab.preferredBackend
     val activeBackend = FileManagerEngine.resolveBackend(preferredBackend, rootGranted, shizukuReady)
+    val showHidden = activeTab.showHidden
+    val searchQuery = activeTab.searchQuery
 
-    var currentPath by rememberSaveable {
-        mutableStateOf(bookmarks.firstOrNull()?.path ?: "/storage/emulated/0")
-    }
-    var entries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    val tabEntriesCache = remember { mutableStateMapOf<Long, List<FileEntry>>() }
+    val tabErrorsCache = remember { mutableStateMapOf<Long, String?>() }
+    val tabLoadedKeys = remember { mutableStateMapOf<Long, String>() }
+    val tabScrollStates = remember { mutableStateMapOf<Long, ScrollState>() }
+    val listingScrollState = tabScrollStates.getOrPut(activeTabId) { ScrollState(activeTab.scrollOffsetPx) }
+
+    val entries = tabEntriesCache[activeTabId].orEmpty()
+    val errorMsg = tabErrorsCache[activeTabId]
     var loading by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
-    var showHidden by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
     var clipboard by remember { mutableStateOf<FileClipboard?>(null) }
     var refreshTick by remember { mutableStateOf(0) }
+    var lastLoadedRefreshTick by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
+    var pendingScrollRestoreTabId by remember { mutableStateOf<Long?>(null) }
 
     // Dialog states
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -130,14 +151,51 @@ fun MaterialFileManagerSection(
     var editingSaving by remember { mutableStateOf(false) }
     var editingError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(currentPath, activeBackend, refreshTick) {
+    val saveCurrentScroll: () -> Unit = {
+        val currentOffset = listingScrollState.value
+        onUpdateTabs { FileManagerTabController.setScrollOffset(it, activeTabId, currentOffset) }
+    }
+
+    val navigateActiveTab: (String) -> Unit = { targetPath ->
+        onUpdateTabs { FileManagerTabController.navigateTo(it, activeTabId, targetPath) }
+        scope.launch { tabScrollStates[activeTabId]?.scrollTo(0) }
+    }
+
+    // Persist scroll offset as the user scrolls inside the active tab listing.
+    LaunchedEffect(activeTabId, listingScrollState) {
+        snapshotFlow { listingScrollState.value }
+            .distinctUntilChanged()
+            .collect { offset ->
+                onUpdateTabs { FileManagerTabController.setScrollOffset(it, activeTabId, offset) }
+            }
+    }
+
+    val loadKey = "$currentPath|${activeBackend.name}"
+    LaunchedEffect(activeTabId, currentPath, activeBackend, refreshTick) {
+        val alreadyLoaded = tabLoadedKeys[activeTabId] == loadKey &&
+            lastLoadedRefreshTick[activeTabId] == refreshTick &&
+            tabEntriesCache.containsKey(activeTabId)
+        if (alreadyLoaded) {
+            loading = false
+            if (pendingScrollRestoreTabId == activeTabId) {
+                listingScrollState.scrollTo(activeTab.scrollOffsetPx)
+                pendingScrollRestoreTabId = null
+            }
+            return@LaunchedEffect
+        }
         loading = true
-        errorMsg = null
+        tabErrorsCache[activeTabId] = null
         val res = FileManagerEngine.listDirectory(currentPath, activeBackend, suPath)
-        currentPath = res.path
-        entries = res.entries
-        errorMsg = res.error
+        tabEntriesCache[activeTabId] = res.entries
+        tabErrorsCache[activeTabId] = res.error
+        tabLoadedKeys[activeTabId] = "${res.path}|${activeBackend.name}"
+        lastLoadedRefreshTick = lastLoadedRefreshTick + (activeTabId to refreshTick)
+        if (res.path != currentPath) {
+            onUpdateTabs { FileManagerTabController.syncResolvedPath(it, activeTabId, res.path) }
+        }
         loading = false
+        listingScrollState.scrollTo(activeTab.scrollOffsetPx)
+        pendingScrollRestoreTabId = null
     }
 
     val visibleEntries = remember(entries, showHidden, searchQuery) {
@@ -533,7 +591,9 @@ fun MaterialFileManagerSection(
                     }
                     Row {
                         IconButton(
-                            onClick = { showHidden = !showHidden },
+                            onClick = {
+                                onUpdateTabs { FileManagerTabController.setShowHidden(it, activeTabId, !showHidden) }
+                            },
                             modifier = Modifier.testTag("fm_toggle_hidden")
                         ) {
                             Icon(
@@ -551,6 +611,22 @@ fun MaterialFileManagerSection(
                         ) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Refresh directory")
                         }
+                    }
+                }
+
+                state.storageFallbackWarning?.let { warning ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF451A03).copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = warning,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFDE68A),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
                     }
                 }
 
@@ -573,7 +649,7 @@ fun MaterialFileManagerSection(
                                 if (mode == FileAccessBackend.SHIZUKU && !shizukuReady && state.shizukuState.binderAlive) {
                                     onRequestShizuku()
                                 }
-                                preferredBackend = mode
+                                onUpdateTabs { FileManagerTabController.setBackend(it, activeTabId, mode) }
                             },
                             label = {
                                 Text(
@@ -595,7 +671,7 @@ fun MaterialFileManagerSection(
                 ) {
                     bookmarks.forEach { bm ->
                         Surface(
-                            onClick = { currentPath = bm.path },
+                            onClick = { navigateActiveTab(bm.path) },
                             shape = RoundedCornerShape(10.dp),
                             color = if (currentPath == bm.path) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -616,18 +692,84 @@ fun MaterialFileManagerSection(
                     }
                 }
 
-                // Path Bar + Up Button + Create buttons
+                // Browser Tab Bar ABOVE the Path Bar (Chrome / Windows 11 Explorer style)
+                MaterialFileManagerTabBar(
+                    tabs = tabsState.tabs,
+                    activeTabId = activeTabId,
+                    onSelectTab = { targetId ->
+                        if (targetId != activeTabId) {
+                            saveCurrentScroll()
+                            pendingScrollRestoreTabId = targetId
+                            onUpdateTabs { FileManagerTabController.selectTab(it, targetId) }
+                        }
+                    },
+                    onDuplicateTab = { targetId ->
+                        saveCurrentScroll()
+                        val targetEntries = tabEntriesCache[targetId]
+                        val targetErr = tabErrorsCache[targetId]
+                        val targetKey = tabLoadedKeys[targetId]
+                        val newId = tabsState.nextTabId
+                        if (targetEntries != null) {
+                            tabEntriesCache[newId] = targetEntries
+                            tabErrorsCache[newId] = targetErr
+                            if (targetKey != null) tabLoadedKeys[newId] = targetKey
+                            lastLoadedRefreshTick = lastLoadedRefreshTick + (newId to refreshTick)
+                        }
+                        val sourceOffset = tabScrollStates[targetId]?.value
+                            ?: tabsState.tabs.firstOrNull { it.id == targetId }?.scrollOffsetPx
+                            ?: 0
+                        tabScrollStates[newId] = ScrollState(sourceOffset)
+                        pendingScrollRestoreTabId = newId
+                        onUpdateTabs { FileManagerTabController.duplicateTab(it, targetId) }
+                        statusMsg = "Duplicated tab"
+                    },
+                    onCloseTab = { targetId ->
+                        if (tabsState.tabs.size <= 1) {
+                            tabScrollStates[targetId] = ScrollState(0)
+                            onUpdateTabs { FileManagerTabController.closeTab(it, targetId, homePath) }
+                            statusMsg = "Reset tab to Maestro home"
+                        } else {
+                            tabEntriesCache.remove(targetId)
+                            tabErrorsCache.remove(targetId)
+                            tabLoadedKeys.remove(targetId)
+                            tabScrollStates.remove(targetId)
+                            val updated = FileManagerTabController.closeTab(tabsState, targetId, homePath)
+                            pendingScrollRestoreTabId = updated.activeTabId
+                            onUpdateTabs { FileManagerTabController.closeTab(it, targetId, homePath) }
+                        }
+                    },
+                    onNewTab = {
+                        saveCurrentScroll()
+                        onUpdateTabs { FileManagerTabController.openNewTab(it) }
+                    }
+                )
+
+                // Path Bar + Back/Forward/Up + Create buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(
-                        onClick = { currentPath = FileManagerEngine.parentPath(currentPath) },
+                        onClick = { onUpdateTabs { FileManagerTabController.goBack(it, activeTabId) } },
+                        enabled = activeTab.canGoBack,
+                        modifier = Modifier.testTag("fm_back_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back in tab history")
+                    }
+                    IconButton(
+                        onClick = { onUpdateTabs { FileManagerTabController.goForward(it, activeTabId) } },
+                        enabled = activeTab.canGoForward,
+                        modifier = Modifier.testTag("fm_forward_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward in tab history")
+                    }
+                    IconButton(
+                        onClick = { navigateActiveTab(FileManagerEngine.parentPath(currentPath)) },
                         enabled = currentPath != "/",
                         modifier = Modifier.testTag("fm_up_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Parent directory")
+                        Icon(Icons.Filled.ArrowUpward, contentDescription = "Parent directory")
                     }
                     Surface(
                         onClick = { onCopyText(currentPath, "Path") },
@@ -667,11 +809,13 @@ fun MaterialFileManagerSection(
                 // Search filter inside current directory
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = { q ->
+                        onUpdateTabs { FileManagerTabController.setSearchQuery(it, activeTabId, q) }
+                    },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
+                            IconButton(onClick = { onUpdateTabs { FileManagerTabController.setSearchQuery(it, activeTabId, "") } }) {
                                 Icon(Icons.Filled.Close, contentDescription = "Clear filter", modifier = Modifier.size(18.dp))
                             }
                         }
@@ -832,7 +976,12 @@ fun MaterialFileManagerSection(
                     }
                 }
                 else -> {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 520.dp)
+                            .verticalScroll(listingScrollState)
+                    ) {
                         visibleEntries.forEachIndexed { idx, item ->
                             if (idx > 0) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -842,11 +991,11 @@ fun MaterialFileManagerSection(
                                 canChmod = activeBackend != FileAccessBackend.LOCAL,
                                 onOpen = {
                                     when {
-                                        item.isDirectory -> currentPath = item.fullPath
+                                        item.isDirectory -> navigateActiveTab(item.fullPath)
                                         item.isSymlink -> {
                                             scope.launch {
                                                 if (FileManagerEngine.isDirectoryPath(item.fullPath, activeBackend, suPath)) {
-                                                    currentPath = item.fullPath
+                                                    navigateActiveTab(item.fullPath)
                                                 } else if (FileManagerEngine.isTextPreviewable(item.name, item.sizeBytes)) {
                                                     openTextEditor(item)
                                                 } else {

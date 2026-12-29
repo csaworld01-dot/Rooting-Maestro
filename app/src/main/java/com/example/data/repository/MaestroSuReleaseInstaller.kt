@@ -343,6 +343,13 @@ object MaestroSuReleaseInstaller {
             return@withContext Result.failure(IllegalStateException("Bundled install_maestro_su.sh asset is missing."))
         }
 
+        val archivedPath = MaestroStorage.archiveMaestroSuBinary(
+            context = context,
+            fileName = binaryFileName,
+            bytes = binaryBytes,
+            suPath = suPath
+        )
+
         val tmpBin = File(context.cacheDir, "maestro-su-reinstall")
         val tmpScript = File(context.cacheDir, "install_maestro_su_reinstall.sh")
         return@withContext try {
@@ -359,6 +366,7 @@ object MaestroSuReleaseInstaller {
             val summary = buildString {
                 appendLine("Source: $repoSlug @ ${match.releaseTag} ($relKind)")
                 appendLine("Binary: $binaryFileName (${binaryBytes.size} bytes, sha256=${actualHash.take(16)}…)")
+                if (archivedPath != null) appendLine("Saved copy: $archivedPath")
                 if (out.stdout.isNotBlank()) appendLine(out.stdout.trim())
                 if (out.stderr.isNotBlank()) appendLine(out.stderr.trim())
             }.trim()
@@ -421,7 +429,7 @@ object MaestroSuReleaseInstaller {
                 readTimeout = 25_000
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", accept)
-                setRequestProperty("User-Agent", "RootingMaestro/1.3.8")
+                setRequestProperty("User-Agent", "RootingMaestro/1.3.9b")
             }
             try {
                 val code = conn.responseCode

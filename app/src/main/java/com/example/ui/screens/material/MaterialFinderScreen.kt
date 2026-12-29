@@ -113,6 +113,7 @@ fun MaterialFinderScreen(
     onRevokeSuPolicy: (Int, SuPolicyDecision, Boolean, String) -> Unit = { _, _, _, _ -> },
     onRefreshShizuku: () -> Unit = {},
     onRequestShizuku: () -> Unit = {},
+    onUpdateFileManagerTabs: ((com.example.data.repository.FileManagerTabsState) -> com.example.data.repository.FileManagerTabsState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val match = state.exactMatch
@@ -193,8 +194,8 @@ fun MaterialFinderScreen(
                     LifeSaverMenuCard(
                         badge = "FEATURE 4 • PARTITION VAULT (ROOT)",
                         title = "Stock Partition Dumper & Vault",
-                        subtitle = "Dumps active boot/init_boot, recovery, vbmeta & dtbo from /dev/block/by-name/ to /sdcard/RootingMaestro/backups/ with size & SHA-256 verification.",
-                        pillText = "/dev/block/by-name → /sdcard/RootingMaestro/backups",
+                        subtitle = "Dumps active boot/init_boot, recovery, vbmeta & dtbo from /dev/block/by-name/ to Android/media/com.rootingmaestro/backups/ with size & SHA-256 verification.",
+                        pillText = "/dev/block/by-name → Android/media/com.rootingmaestro/backups",
                         icon = Icons.Filled.Save,
                         accent = Color(0xFF10B981),
                         onClick = { onSelectSection(LifeSaverSection.PARTITION_VAULT) },
@@ -292,7 +293,7 @@ fun MaterialFinderScreen(
                         badge = "FEATURE 11 • LOGS (LIVE)",
                         title = "Live logcat & dmesg Viewer",
                         subtitle = "Real-time terminal log viewer with All, Errors Only, and Maestro/Root filters, Pause/Resume, Clear, and .txt export.",
-                        pillText = "logcat • dmesg → /sdcard/RootingMaestro/logs",
+                        pillText = "logcat • dmesg → Android/media/com.rootingmaestro/logs",
                         icon = Icons.Filled.Terminal,
                         accent = Color(0xFF22C55E),
                         onClick = { onSelectSection(LifeSaverSection.LOG_VIEWER) },
@@ -747,7 +748,8 @@ fun MaterialFinderScreen(
                             state = state,
                             onRefreshShizuku = onRefreshShizuku,
                             onRequestShizuku = onRequestShizuku,
-                            onCopyText = onCopyCommand
+                            onCopyText = onCopyCommand,
+                            onUpdateTabs = onUpdateFileManagerTabs
                         )
                     }
                 } else {

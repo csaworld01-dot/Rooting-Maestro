@@ -358,7 +358,8 @@ fun MaterialMaestroApp(
                                 onSetApiCapOverride = viewModel::setApiCapOverride,
                                 onRevokeSuPolicy = viewModel::updateSuperuserPolicy,
                                 onRefreshShizuku = viewModel::refreshShizukuStatus,
-                                onRequestShizuku = viewModel::requestShizukuPermission
+                                onRequestShizuku = viewModel::requestShizukuPermission,
+                                onUpdateFileManagerTabs = viewModel::updateFileManagerTabs
                             )
                             MaterialTab.GUIDE -> MaterialGuideScreen(
                                 state = state,
