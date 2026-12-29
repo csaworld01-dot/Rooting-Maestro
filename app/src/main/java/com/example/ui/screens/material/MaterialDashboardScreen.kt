@@ -23,14 +23,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Monitor
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,6 +60,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +79,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.MaterialTab
+import com.example.data.model.RootStatusLevel
+import com.example.data.model.ShellExecutionBackend
+import com.example.data.model.TechnicianSection
 import com.example.data.model.UiDesignMode
+import com.example.data.model.VerifiedPrivilegeLevel
 import com.example.ui.components.DesignModeSelectorRow
 import com.example.ui.components.RiskBadge
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -71,8 +96,17 @@ fun MaterialDashboardScreen(
     onNavigateTab: (MaterialTab) -> Unit,
     onOpenStep: (String) -> Unit,
     onCopyText: (String, String) -> Unit,
+    onRunShellCommand: (String) -> Unit = {},
+    onSelectShellBackend: (ShellExecutionBackend) -> Unit = {},
+    onToggleShellAsRoot: (Boolean) -> Unit = {},
+    onClearShellHistory: () -> Unit = {},
+    onVerifyShellSession: () -> Unit = {},
+    onOpenTechnicianSection: (TechnicianSection) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var shellInput by rememberSaveable { mutableStateOf("") }
+    val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -170,6 +204,256 @@ fun MaterialDashboardScreen(
                                         else "Resume Step ${(state.nextIncompleteStep?.stepNumber ?: 1)}"
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Maestro Shell Card placed directly below the Hero / Guide card
+            item {
+                val priv = state.verifiedShellSession
+                val privColor = when (priv.level) {
+                    VerifiedPrivilegeLevel.ROOT -> Color(0xFF10B981)
+                    VerifiedPrivilegeLevel.SHIZUKU -> MaterialTheme.colorScheme.primary
+                    VerifiedPrivilegeLevel.NON_ROOT -> MaterialTheme.colorScheme.secondary
+                    VerifiedPrivilegeLevel.UNVERIFIED -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = privColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, privColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().testTag("home_shell_privilege_strip")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Verified Session: ${priv.displayBadge}",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = privColor
+                                )
+                                Text(
+                                    text = priv.note,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(
+                                onClick = onVerifyShellSession,
+                                modifier = Modifier.testTag("home_shell_verify_uid_btn")
+                            ) {
+                                Icon(Icons.Filled.Refresh, contentDescription = "Verify active session UID", modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Verify")
+                            }
+                        }
+                    }
+                    ShellRunnerCard(
+                        input = shellInput,
+                        onInputChange = { shellInput = it },
+                        isRooted = isRooted,
+                        shizukuReady = state.shizukuState.isReady,
+                        shizukuUid = state.shizukuState.serverUid,
+                        shellBackend = state.shellBackend,
+                        runAsRoot = state.shellRunAsRoot,
+                        running = state.shellRunning,
+                        onSelectBackend = onSelectShellBackend,
+                        onToggleAsRoot = onToggleShellAsRoot,
+                        onRun = { cmd ->
+                            onRunShellCommand(cmd)
+                            shellInput = cmd
+                        },
+                        onClearHistory = onClearShellHistory,
+                        hasHistory = state.shellHistory.isNotEmpty(),
+                        tagPrefix = "home_"
+                    )
+                }
+            }
+
+            if (state.shellHistory.isNotEmpty()) {
+                val recent = state.shellHistory.take(3)
+                items(count = recent.size, key = { "home_shell_${recent[it].id}" }) { idx ->
+                    ShellHistoryCard(
+                        entry = recent[idx],
+                        onCopy = onCopyText
+                    )
+                }
+            }
+
+            // Technician Toolkit (17 focused read-only diagnostic & inspection tools)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Technician Toolkit",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "17 Tools · RO",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    // Featured Unified Device Health Report card
+                    val reportSection = TechnicianSection.TECHNICIAN_REPORT
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onOpenTechnicianSection(reportSection) }
+                            .testTag("tech_tile_${reportSection.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Unified Device Health Report",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${reportSection.subtitle} · ${reportSection.privilegeLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Open Unified Device Health Report",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Hardware & Diagnostics",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    val hardwareRows = listOf(
+                        listOf(
+                            TechnicianSection.BATTERY_DIAGNOSTICS to Icons.Filled.BatteryFull,
+                            TechnicianSection.CPU_GPU_MONITOR to Icons.Filled.Memory
+                        ),
+                        listOf(
+                            TechnicianSection.DISPLAY_DIAGNOSTICS to Icons.Filled.Monitor,
+                            TechnicianSection.THERMAL_DIAGNOSTICS to Icons.Filled.Thermostat
+                        ),
+                        listOf(
+                            TechnicianSection.USB_PERIPHERALS to Icons.Filled.Usb,
+                            TechnicianSection.SENSOR_DIAGNOSTICS to Icons.Filled.Sensors
+                        ),
+                        listOf(
+                            TechnicianSection.WIFI_DIAGNOSTICS to Icons.Filled.Wifi,
+                            TechnicianSection.NETWORK_DIAGNOSTICS to Icons.Filled.NetworkCheck
+                        )
+                    )
+                    hardwareRows.forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { (section, icon) ->
+                                QuickTile(
+                                    title = section.shortTitle,
+                                    subtitle = section.privilegeLabel,
+                                    icon = icon,
+                                    accent = MaterialTheme.colorScheme.primary,
+                                    onClick = { onOpenTechnicianSection(section) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("tech_tile_${section.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "System & Analysis",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    val systemRows = listOf(
+                        listOf(
+                            TechnicianSection.DEVICE_HEALTH to Icons.Filled.MonitorHeart,
+                            TechnicianSection.BENCHMARKS to Icons.Filled.Speed
+                        ),
+                        listOf(
+                            TechnicianSection.SYSTEM_PROPERTIES to Icons.Filled.Tune,
+                            TechnicianSection.PERMISSION_AUDITOR to Icons.Filled.Lock
+                        ),
+                        listOf(
+                            TechnicianSection.LOG_ANALYZER to Icons.Filled.BugReport,
+                            TechnicianSection.STORAGE_ANALYZER to Icons.Filled.Storage
+                        ),
+                        listOf(
+                            TechnicianSection.APP_INSPECTOR to Icons.Filled.Apps,
+                            TechnicianSection.COMPATIBILITY_CHECKER to Icons.Filled.VerifiedUser
+                        )
+                    )
+                    systemRows.forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { (section, icon) ->
+                                QuickTile(
+                                    title = section.shortTitle,
+                                    subtitle = section.privilegeLabel,
+                                    icon = icon,
+                                    accent = MaterialTheme.colorScheme.primary,
+                                    onClick = { onOpenTechnicianSection(section) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("tech_tile_${section.name.lowercase()}")
+                                )
                             }
                         }
                     }
@@ -783,7 +1067,9 @@ private fun QuickTile(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

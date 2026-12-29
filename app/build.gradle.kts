@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.rootingmaestro.xkmvqp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 11
-    versionName = "1.3.9b"
+    versionCode = 12
+    versionName = "1.3.9b.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

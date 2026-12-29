@@ -178,10 +178,20 @@ object SuperuserPromptNotifier {
             if (onlyAlertOnce && !activeReqIds.contains(reqId)) {
                 return@synchronized false
             }
-            runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return@synchronized false
+            }
+            try {
                 NotificationManagerCompat.from(context).notify(notifId, notification)
                 true
-            }.getOrDefault(false)
+            } catch (_: SecurityException) {
+                false
+            }
         }
     }
 

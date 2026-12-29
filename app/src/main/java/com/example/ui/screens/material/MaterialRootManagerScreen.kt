@@ -1298,7 +1298,7 @@ private fun InstalledModuleCard(
 }
 
 @Composable
-private fun ShellRunnerCard(
+internal fun ShellRunnerCard(
     input: String,
     onInputChange: (String) -> Unit,
     isRooted: Boolean,
@@ -1311,7 +1311,8 @@ private fun ShellRunnerCard(
     onToggleAsRoot: (Boolean) -> Unit,
     onRun: (String) -> Unit,
     onClearHistory: () -> Unit,
-    hasHistory: Boolean
+    hasHistory: Boolean,
+    tagPrefix: String = "root_"
 ) {
     val activeLabel = when (shellBackend) {
         ShellExecutionBackend.AUTO -> when {
@@ -1385,7 +1386,7 @@ private fun ShellRunnerCard(
                                 style = MaterialTheme.typography.labelSmall
                             )
                         },
-                        modifier = Modifier.testTag("shell_backend_${mode.name.lowercase()}")
+                        modifier = Modifier.testTag("${tagPrefix}shell_backend_${mode.name.lowercase()}")
                     )
                 }
             }
@@ -1399,7 +1400,7 @@ private fun ShellRunnerCard(
                 keyboardActions = KeyboardActions(onDone = { onRun(input) }),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("root_shell_input")
+                    .testTag("${tagPrefix}shell_input")
             )
 
             Row(
@@ -1428,7 +1429,7 @@ private fun ShellRunnerCard(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("root_shell_run_button")
+                    .testTag("${tagPrefix}shell_run_button")
             ) {
                 if (running) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -1445,7 +1446,7 @@ private fun ShellRunnerCard(
 }
 
 @Composable
-private fun ShellHistoryCard(
+internal fun ShellHistoryCard(
     entry: ShellHistoryEntry,
     onCopy: (String, String) -> Unit
 ) {

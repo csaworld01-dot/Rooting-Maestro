@@ -63,6 +63,9 @@ import com.example.data.repository.MaestroSuReleaseInstaller
 import com.example.data.repository.ModuleStoreService
 import com.example.data.model.ShellExecutionBackend
 import com.example.data.model.ShizukuAccessState
+import com.example.data.model.TechnicianSection
+import com.example.data.model.VerifiedPrivilegeLevel
+import com.example.data.model.VerifiedShellSession
 import com.example.data.repository.FileManagerTabController
 import com.example.data.repository.FileManagerTabsState
 import com.example.data.repository.MaestroStorage
@@ -71,6 +74,7 @@ import com.example.data.repository.RootShellManager
 import com.example.data.repository.ShizukuShellManager
 import com.example.data.repository.WebLookupService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -161,7 +165,10 @@ data class MaestroUiState(
     val bootloopStopperBusy: Boolean = false,
     // v1.3.9b: Persistent browser tabs & storage migration status
     val fileManagerTabsState: FileManagerTabsState = FileManagerTabController.initial(MaestroStorage.BASE_DIR),
-    val storageFallbackWarning: String? = null
+    val storageFallbackWarning: String? = null,
+    // v1.3.9b.1: Technician Dashboard Expansion & verified shell session privilege
+    val activeTechnicianSection: TechnicianSection? = null,
+    val verifiedShellSession: VerifiedShellSession = VerifiedShellSession()
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -229,6 +236,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     private var storageMigrationStarted = false
     private var storageMigrationCompleted = false
+    private var verifySessionJob: Job? = null
 
     init {
         shizukuShellManager.registerListeners {
@@ -238,6 +246,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             val info = maestroSuEngine.inspectBundledAssets()
             val shizuku = withContext(Dispatchers.IO) { shizukuShellManager.inspectStatus() }
             _uiState.update { it.copy(maestroBundleInfo = info, shizukuState = shizuku) }
+            verifyShellSessionPrivilege()
         }
         viewModelScope.launch {
             preferences.settingsFlow.collect { stored ->
@@ -842,6 +851,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             }
+            verifyShellSessionPrivilege()
         }
     }
 
@@ -1432,6 +1442,92 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 shellRunAsRoot = backend == ShellExecutionBackend.ROOT
             )
         }
+        verifyShellSessionPrivilege()
+    }
+
+    fun selectTechnicianSection(section: TechnicianSection?) {
+        _uiState.update {
+            it.copy(
+                activeTechnicianSection = section,
+                activeMaterialTab = if (section != null) MaterialTab.HOME else it.activeMaterialTab
+            )
+        }
+    }
+
+    fun showMessage(message: String) {
+        viewModelScope.launch { _events.emit(MaestroUiEvent.ShowMessage(message)) }
+    }
+
+    /**
+     * Derives effective session privilege ONLY from an actual `id` execution against the
+     * active backend (never from merely detecting an installed root manager or service).
+     */
+    fun verifyShellSessionPrivilege() {
+        val stateNow = _uiState.value
+        val access = stateNow.rootAccess
+        val shizuku = stateNow.shizukuState
+        val resolvedBackend = when (stateNow.shellBackend) {
+            ShellExecutionBackend.AUTO -> when {
+                access.status == RootStatusLevel.GRANTED -> ShellExecutionBackend.ROOT
+                shizuku.isReady -> ShellExecutionBackend.SHIZUKU
+                else -> ShellExecutionBackend.USER
+            }
+            ShellExecutionBackend.ROOT -> if (access.status == RootStatusLevel.GRANTED) ShellExecutionBackend.ROOT else ShellExecutionBackend.USER
+            ShellExecutionBackend.SHIZUKU -> if (shizuku.isReady) ShellExecutionBackend.SHIZUKU else ShellExecutionBackend.USER
+            ShellExecutionBackend.USER -> ShellExecutionBackend.USER
+        }
+        verifySessionJob?.cancel()
+        verifySessionJob = viewModelScope.launch {
+            val verified = withContext(Dispatchers.IO) {
+                val idRaw = when (resolvedBackend) {
+                    ShellExecutionBackend.SHIZUKU -> {
+                        val out = shizukuShellManager.execute("id", timeoutSec = 6L)
+                        if (out.exitCode == 0) out.stdout.trim() else ""
+                    }
+                    ShellExecutionBackend.ROOT -> {
+                        val res = rootShellManager.executeCommand(
+                            command = "id",
+                            asRoot = true,
+                            suPath = access.suPathFound,
+                            legacySuEnabled = stateNow.legacySuEnabled
+                        )
+                        if (res.exitCode == 0) res.stdout.trim() else ""
+                    }
+                    else -> {
+                        val res = rootShellManager.executeCommand(
+                            command = "id",
+                            asRoot = false,
+                            suPath = null,
+                            legacySuEnabled = false
+                        )
+                        if (res.exitCode == 0) res.stdout.trim() else ""
+                    }
+                }
+                val parsedUid = Regex("""uid=(\d+)""").find(idRaw)?.groupValues?.get(1)?.toIntOrNull()
+                val level = when {
+                    parsedUid == 0 -> VerifiedPrivilegeLevel.ROOT
+                    resolvedBackend == ShellExecutionBackend.SHIZUKU && parsedUid != null && parsedUid == 2000 ->
+                        VerifiedPrivilegeLevel.SHIZUKU
+                    parsedUid != null -> VerifiedPrivilegeLevel.NON_ROOT
+                    else -> VerifiedPrivilegeLevel.NON_ROOT
+                }
+                val note = when (level) {
+                    VerifiedPrivilegeLevel.ROOT -> "Confirmed uid=0 via executed shell session."
+                    VerifiedPrivilegeLevel.SHIZUKU -> "Confirmed Shizuku shell session (uid=$parsedUid)."
+                    else -> if (parsedUid != null) "Confirmed non-root sandbox session (uid=$parsedUid)."
+                    else "Could not verify elevated privilege; treating session as NON-ROOT."
+                }
+                VerifiedShellSession(
+                    level = level,
+                    uid = parsedUid,
+                    idOutput = idRaw,
+                    backendUsed = resolvedBackend,
+                    verifiedAtMs = System.currentTimeMillis(),
+                    note = note
+                )
+            }
+            _uiState.update { it.copy(verifiedShellSession = verified) }
+        }
     }
 
     fun refreshShizukuStatus() {
@@ -1523,9 +1619,27 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 base.copy(backendLabel = if (useRoot) "ROOT" else "SH")
             }
             _uiState.update { state ->
+                val updatedSession = if (trimmed == "id" || trimmed.startsWith("id ")) {
+                    val parsedUid = Regex("""uid=(\d+)""").find(entry.stdout)?.groupValues?.get(1)?.toIntOrNull()
+                    val level = when {
+                        entry.exitCode == 0 && parsedUid == 0 -> VerifiedPrivilegeLevel.ROOT
+                        entry.exitCode == 0 && resolvedBackend == ShellExecutionBackend.SHIZUKU && parsedUid == 2000 ->
+                            VerifiedPrivilegeLevel.SHIZUKU
+                        else -> VerifiedPrivilegeLevel.NON_ROOT
+                    }
+                    VerifiedShellSession(
+                        level = level,
+                        uid = parsedUid,
+                        idOutput = entry.stdout.take(120),
+                        backendUsed = resolvedBackend,
+                        verifiedAtMs = System.currentTimeMillis(),
+                        note = "Verified from latest 'id' command."
+                    )
+                } else state.verifiedShellSession
                 state.copy(
                     shellRunning = false,
-                    shellHistory = (listOf(entry) + state.shellHistory).take(25)
+                    shellHistory = (listOf(entry) + state.shellHistory).take(25),
+                    verifiedShellSession = updatedSession
                 )
             }
         }
@@ -1675,5 +1789,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         } else {
             openExternalUrl(url)
         }
+    }
+
+    suspend fun executeShizukuReadOnly(command: String): String? = withContext(Dispatchers.IO) {
+        val out = shizukuShellManager.execute(command, timeoutSec = 10L)
+        if (out.exitCode == 0) out.stdout else null
     }
 }

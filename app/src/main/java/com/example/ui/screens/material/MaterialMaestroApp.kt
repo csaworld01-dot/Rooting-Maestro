@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.LifeSaverSection
 import com.example.data.model.MaterialTab
+import com.example.data.model.TechnicianSection
 import com.example.data.model.UiDesignMode
 import com.example.ui.theme.AwardBiosColors
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -85,11 +87,13 @@ fun MaterialMaestroApp(
     onPickImageFile: () -> Unit,
     onPickModuleZip: () -> Unit
 ) {
-    // Allow hardware Back to pop out of Life Saver sub-screens, then return to Home tab
+    // Allow hardware Back to pop out of Technician / Life Saver sub-screens, then return to Home tab
     BackHandler(
-        enabled = state.activeMaterialTab != MaterialTab.HOME
+        enabled = state.activeTechnicianSection != null || state.activeMaterialTab != MaterialTab.HOME
     ) {
-        if (state.activeMaterialTab == MaterialTab.FINDER && state.lifeSaverSection != LifeSaverSection.MENU) {
+        if (state.activeMaterialTab == MaterialTab.HOME && state.activeTechnicianSection != null) {
+            viewModel.selectTechnicianSection(null)
+        } else if (state.activeMaterialTab == MaterialTab.FINDER && state.lifeSaverSection != LifeSaverSection.MENU) {
             viewModel.selectLifeSaverSection(LifeSaverSection.MENU)
         } else {
             viewModel.selectMaterialTab(MaterialTab.HOME)
@@ -108,10 +112,23 @@ fun MaterialMaestroApp(
                         containerColor = MaterialTheme.colorScheme.background,
                         titleContentColor = MaterialTheme.colorScheme.onBackground
                     ),
+                    navigationIcon = {
+                        if (state.activeMaterialTab == MaterialTab.HOME && state.activeTechnicianSection != null) {
+                            IconButton(
+                                onClick = { viewModel.selectTechnicianSection(null) },
+                                modifier = Modifier.testTag("technician_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back to Home dashboard"
+                                )
+                            }
+                        }
+                    },
                     title = {
                         Text(
                             text = when (state.activeMaterialTab) {
-                                MaterialTab.HOME -> "Rooting Maestro"
+                                MaterialTab.HOME -> state.activeTechnicianSection?.title ?: "Rooting Maestro"
                                 MaterialTab.ROOT -> "Root Manager"
                                 MaterialTab.SUPERUSER -> "Superuser"
                                 MaterialTab.MODULES -> "Module Store"
@@ -221,7 +238,10 @@ fun MaterialMaestroApp(
                             val selected = state.activeMaterialTab == spec.tab
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = { viewModel.selectMaterialTab(spec.tab) },
+                                onClick = {
+                                    if (spec.tab == MaterialTab.HOME) viewModel.selectTechnicianSection(null)
+                                    viewModel.selectMaterialTab(spec.tab)
+                                },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) spec.selectedIcon else spec.unselectedIcon,
@@ -250,7 +270,10 @@ fun MaterialMaestroApp(
                             val selected = state.activeMaterialTab == spec.tab
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { viewModel.selectMaterialTab(spec.tab) },
+                                onClick = {
+                                    if (spec.tab == MaterialTab.HOME) viewModel.selectTechnicianSection(null)
+                                    viewModel.selectMaterialTab(spec.tab)
+                                },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) spec.selectedIcon else spec.unselectedIcon,
@@ -269,13 +292,56 @@ fun MaterialMaestroApp(
                         label = "material_tab_crossfade"
                     ) { tab ->
                         when (tab) {
-                            MaterialTab.HOME -> MaterialDashboardScreen(
-                                state = state,
-                                onSelectDesignMode = viewModel::setDesignMode,
-                                onNavigateTab = viewModel::selectMaterialTab,
-                                onOpenStep = viewModel::openGuideStepInMaterial,
-                                onCopyText = viewModel::copyCommand
-                            )
+                            MaterialTab.HOME -> when (state.activeTechnicianSection) {
+                                null -> MaterialDashboardScreen(
+                                    state = state,
+                                    onSelectDesignMode = viewModel::setDesignMode,
+                                    onNavigateTab = viewModel::selectMaterialTab,
+                                    onOpenStep = viewModel::openGuideStepInMaterial,
+                                    onCopyText = viewModel::copyCommand,
+                                    onRunShellCommand = viewModel::runShellCommand,
+                                    onSelectShellBackend = viewModel::setShellBackend,
+                                    onToggleShellAsRoot = viewModel::setShellRunAsRoot,
+                                    onClearShellHistory = viewModel::clearShellHistory,
+                                    onVerifyShellSession = viewModel::verifyShellSessionPrivilege,
+                                    onOpenTechnicianSection = viewModel::selectTechnicianSection
+                                )
+                                TechnicianSection.TECHNICIAN_REPORT -> MaterialTechnicianReportScreen(
+                                    state = state,
+                                    onCopyText = viewModel::copyCommand,
+                                    onShowMessage = viewModel::showMessage
+                                )
+                                TechnicianSection.BATTERY_DIAGNOSTICS -> MaterialBatteryDiagnosticsScreen()
+                                TechnicianSection.CPU_GPU_MONITOR -> MaterialCpuGpuMonitorScreen()
+                                TechnicianSection.DISPLAY_DIAGNOSTICS -> MaterialDisplayDiagnosticsScreen()
+                                TechnicianSection.USB_PERIPHERALS -> MaterialUsbPeripheralsScreen()
+                                TechnicianSection.THERMAL_DIAGNOSTICS -> MaterialThermalDiagnosticsScreen()
+                                TechnicianSection.SYSTEM_PROPERTIES -> MaterialSystemPropertiesScreen(
+                                    state = state,
+                                    onCopyText = viewModel::copyCommand,
+                                    onShowMessage = viewModel::showMessage,
+                                    onRunShizukuProp = viewModel::executeShizukuReadOnly
+                                )
+                                TechnicianSection.PERMISSION_AUDITOR -> MaterialPermissionAuditorScreen()
+                                TechnicianSection.WIFI_DIAGNOSTICS -> MaterialWifiDiagnosticsScreen()
+                                TechnicianSection.BENCHMARKS -> MaterialBenchmarksScreen(
+                                    state = state,
+                                    onShowMessage = viewModel::showMessage
+                                )
+                                TechnicianSection.DEVICE_HEALTH -> MaterialDeviceHealthScreen()
+                                TechnicianSection.LOG_ANALYZER -> MaterialLogAnalyzerScreen(
+                                    state = state,
+                                    onShowMessage = viewModel::showMessage
+                                )
+                                TechnicianSection.STORAGE_ANALYZER -> MaterialStorageAnalyzerScreen()
+                                TechnicianSection.NETWORK_DIAGNOSTICS -> MaterialNetworkDiagnosticsScreen()
+                                TechnicianSection.APP_INSPECTOR -> MaterialAppInspectorScreen()
+                                TechnicianSection.SENSOR_DIAGNOSTICS -> MaterialSensorDiagnosticsScreen()
+                                TechnicianSection.COMPATIBILITY_CHECKER -> MaterialCompatibilityCheckerScreen(
+                                    state = state,
+                                    onOpenUrl = { url -> viewModel.openExternalUrl(url) }
+                                )
+                            }
                             MaterialTab.ROOT -> MaterialRootManagerScreen(
                                 state = state,
                                 onCheckRoot = viewModel::checkRootAccess,
