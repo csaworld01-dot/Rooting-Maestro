@@ -1,3 +1,6 @@
+![Rooting Maestro Banner](28525.png)
+
+
 this is rooting maestro
 
 WARNING: THIS IS ENTIRE THING WAS MADE BY GEMINI 4 HELIUM SO DON'T EXPECT THE WHOLE APP TO BE GOOD! 
