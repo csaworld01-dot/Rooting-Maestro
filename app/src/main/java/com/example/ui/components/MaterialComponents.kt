@@ -178,18 +178,18 @@ fun DesignModeSelectorRow(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Material 3 Mode Option Card
         val m3Selected = currentMode == UiDesignMode.MATERIAL3
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .clickable { onSelectMode(UiDesignMode.MATERIAL3) }
                 .testTag("select_mode_material3")
                 .semantics { contentDescription = "Select Material 3 design" },
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = if (m3Selected) MaterialTheme.colorScheme.primaryContainer
             else MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(
@@ -198,7 +198,7 @@ fun DesignModeSelectorRow(
                 else MaterialTheme.colorScheme.outlineVariant
             )
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -209,33 +209,36 @@ fun DesignModeSelectorRow(
                         contentDescription = null,
                         tint = if (m3Selected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     if (m3Selected) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(MaterialTheme.colorScheme.primary)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = "ACTIVE",
+                                text = "ON",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
                 }
-                Spacer(Modifier.size(10.dp))
+                Spacer(Modifier.size(8.dp))
                 Text(
                     text = "Material 3",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Modern clean cards",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Modern UI",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }
@@ -245,18 +248,18 @@ fun DesignModeSelectorRow(
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .clickable { onSelectMode(UiDesignMode.AWARD_BIOS) }
                 .testTag("select_mode_bios")
                 .semantics { contentDescription = "Select Award BIOS style design" },
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = AwardBiosColors.VgaBlue,
             border = BorderStroke(
                 width = if (biosSelected) 2.dp else 1.dp,
                 color = if (biosSelected) AwardBiosColors.VgaYellow else AwardBiosColors.VgaLightGray
             )
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -266,15 +269,15 @@ fun DesignModeSelectorRow(
                         imageVector = Icons.Outlined.Computer,
                         contentDescription = null,
                         tint = AwardBiosColors.VgaYellow,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Box(
                         modifier = Modifier
                             .background(AwardBiosColors.VgaRedBar)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = if (biosSelected) "ACTIVE" else "RETRO",
+                            text = if (biosSelected) "ON" else "VGA",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily
                             ),
@@ -282,21 +285,89 @@ fun DesignModeSelectorRow(
                         )
                     }
                 }
-                Spacer(Modifier.size(10.dp))
+                Spacer(Modifier.size(8.dp))
                 Text(
                     text = "Award BIOS",
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = AwardBiosColors.VgaYellow
+                    color = AwardBiosColors.VgaYellow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Classic blue VGA",
-                    style = MaterialTheme.typography.bodySmall.copy(
+                    text = "Blue VGA",
+                    style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFontFamily
                     ),
-                    color = AwardBiosColors.VgaCyan
+                    color = AwardBiosColors.VgaCyan,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Aptio Setup Utility Mode Option Card (3rd Mode)
+        val aptioSelected = currentMode == UiDesignMode.APTIO_BIOS
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onSelectMode(UiDesignMode.APTIO_BIOS) }
+                .testTag("select_mode_aptio")
+                .semantics { contentDescription = "Select Aptio Setup Utility design" },
+            shape = RoundedCornerShape(0.dp),
+            color = Color(0xFFAAAAAA),
+            border = BorderStroke(
+                width = if (aptioSelected) 2.dp else 1.dp,
+                color = if (aptioSelected) Color(0xFF0000AA) else Color(0xFF000000)
+            )
+        ) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "[AMI]",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color(0xFF0000AA)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF0000AA))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = if (aptioSelected) "ON" else "UEFI",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily
+                            ),
+                            color = Color(0xFFFFFFFF)
+                        )
+                    }
+                }
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = "Aptio",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color(0xFF0000AA),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Flat grey",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily
+                    ),
+                    color = Color(0xFF000000),
+                    maxLines = 1
                 )
             }
         }

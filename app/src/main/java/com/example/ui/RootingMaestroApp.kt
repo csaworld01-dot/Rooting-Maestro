@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.UiDesignMode
 import com.example.data.repository.MaestroStorage
+import com.example.ui.screens.aptio.AptioSetupShell
 import com.example.ui.screens.bios.AwardBiosRootShell
 import com.example.ui.screens.material.MaterialMaestroApp
 import com.example.ui.screens.material.SetupWizardScreen
@@ -96,7 +97,7 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
 
     // Keep system status/nav bar icon luminance crisp for BOTH light M3, dark M3, and blue Award BIOS
     val isDarkSystemBars = when (state.designMode) {
-        UiDesignMode.AWARD_BIOS -> true
+        UiDesignMode.AWARD_BIOS, UiDesignMode.APTIO_BIOS -> true
         UiDesignMode.MATERIAL3 -> when (state.darkPref) {
             MaterialDarkPref.DARK -> true
             MaterialDarkPref.LIGHT -> false
@@ -212,6 +213,12 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                 onRefreshDevice = viewModel::refreshDeviceInfo,
                 onFinishSetup = viewModel::completeSetupWizard
             )
+            state.designMode == UiDesignMode.APTIO_BIOS -> AptioSetupShell(
+                state = state,
+                viewModel = viewModel,
+                onPickImageFile = openImagePicker,
+                onPickModuleZip = openModuleZipPicker
+            )
             else -> Crossfade(
                 targetState = state.designMode,
                 animationSpec = tween(durationMillis = 220),
@@ -232,6 +239,7 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                         onPickImageFile = openImagePicker,
                         onPickModuleZip = openModuleZipPicker
                     )
+                    UiDesignMode.APTIO_BIOS -> Unit
                 }
             }
         }

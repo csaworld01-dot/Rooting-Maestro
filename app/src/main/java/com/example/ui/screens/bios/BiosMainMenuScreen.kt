@@ -156,6 +156,13 @@ fun BiosMainMenuScreen(
             rightTag = "→ M3",
             helpText = "Toggle Rooting Maestro immediately back to the modern Material 3 interface design.",
             testTag = "bios_menu_switch_m3"
+        ),
+        BiosMenuEntry(
+            index = 13,
+            title = "UI Design: [APTIO SETUP]",
+            rightTag = "→ AMI",
+            helpText = "Switch to the flat grey & royal-blue Aptio Setup Utility (AMI UEFI style) interface mode.",
+            testTag = "bios_menu_switch_aptio"
         )
     )
 
@@ -177,6 +184,7 @@ fun BiosMainMenuScreen(
             10 -> onNavigate(BiosScreen.UNNECESSARY_LAB)
             11 -> onResetProgress()
             12 -> onSwitchDesign(UiDesignMode.MATERIAL3)
+            13 -> onSwitchDesign(UiDesignMode.APTIO_BIOS)
         }
     }
 

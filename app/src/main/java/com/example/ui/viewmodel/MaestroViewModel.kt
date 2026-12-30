@@ -367,11 +367,16 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun reopenSetupWizard() {
+        _uiState.update { it.copy(setupDone = false, showBiosHelpDialog = false) }
+        viewModelScope.launch { preferences.setSetupDone(false) }
+    }
+
     fun toggleDesignMode() {
-        val next = if (_uiState.value.designMode == UiDesignMode.MATERIAL3) {
-            UiDesignMode.AWARD_BIOS
-        } else {
-            UiDesignMode.MATERIAL3
+        val next = when (_uiState.value.designMode) {
+            UiDesignMode.MATERIAL3 -> UiDesignMode.AWARD_BIOS
+            UiDesignMode.AWARD_BIOS -> UiDesignMode.APTIO_BIOS
+            UiDesignMode.APTIO_BIOS -> UiDesignMode.MATERIAL3
         }
         setDesignMode(next)
     }

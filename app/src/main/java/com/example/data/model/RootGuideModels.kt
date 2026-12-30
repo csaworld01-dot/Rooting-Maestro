@@ -2,7 +2,8 @@ package com.example.data.model
 
 enum class UiDesignMode(val id: String, val displayName: String, val shortLabel: String) {
     MATERIAL3("material3", "Material 3", "M3"),
-    AWARD_BIOS("award_bios", "Award BIOS", "BIOS");
+    AWARD_BIOS("award_bios", "Award BIOS", "BIOS"),
+    APTIO_BIOS("aptio_bios", "Aptio Setup", "APTIO");
 
     companion object {
         fun fromId(id: String?): UiDesignMode =
