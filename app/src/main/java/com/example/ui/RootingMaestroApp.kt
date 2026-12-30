@@ -70,6 +70,14 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
         }
     }
 
+    val backupPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importBackup(uri)
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
@@ -93,6 +101,10 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
 
     val openModuleZipPicker: () -> Unit = {
         moduleZipPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+    }
+
+    val openBackupZipPicker: () -> Unit = {
+        backupPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
     }
 
     // Keep system status/nav bar icon luminance crisp for BOTH light M3, dark M3, and blue Award BIOS
@@ -217,7 +229,8 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                 state = state,
                 viewModel = viewModel,
                 onPickImageFile = openImagePicker,
-                onPickModuleZip = openModuleZipPicker
+                onPickModuleZip = openModuleZipPicker,
+                onPickBackupZip = openBackupZipPicker
             )
             else -> Crossfade(
                 targetState = state.designMode,
@@ -230,14 +243,16 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                         viewModel = viewModel,
                         snackbarHostState = snackbarHostState,
                         onPickImageFile = openImagePicker,
-                        onPickModuleZip = openModuleZipPicker
+                        onPickModuleZip = openModuleZipPicker,
+                        onPickBackupZip = openBackupZipPicker
                     )
                     UiDesignMode.AWARD_BIOS -> AwardBiosRootShell(
                         state = state,
                         viewModel = viewModel,
                         snackbarHostState = snackbarHostState,
                         onPickImageFile = openImagePicker,
-                        onPickModuleZip = openModuleZipPicker
+                        onPickModuleZip = openModuleZipPicker,
+                        onPickBackupZip = openBackupZipPicker
                     )
                     UiDesignMode.APTIO_BIOS -> Unit
                 }

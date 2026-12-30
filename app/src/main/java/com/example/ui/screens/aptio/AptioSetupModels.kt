@@ -34,6 +34,7 @@ enum class AptioSubmenu(val title: String) {
     SUPERUSER_POLICIES("Superuser App Policies"),
     SAFETY_NOTICES("Safety & Recovery Notices"),
     GAME_BOOSTER("Built-in Game Booster"),
+    BACKUP_RESTORE("Survive-Uninstall Backup"),
     GENERAL_HELP("Aptio General Help (F1)")
 }
 
@@ -63,6 +64,7 @@ enum class AptioRowAction {
     OPEN_MODULE_STORE,
     OPEN_FILE_MANAGER,
     OPEN_GAME_BOOSTER,
+    OPEN_BACKUP_RESTORE,
     OPEN_BOOT_IMAGE_PICKER,
     OPEN_MODULE_ZIP_PICKER,
     OPEN_GUIDE_STEPS,
@@ -377,6 +379,14 @@ object AptioMenuBuilder {
                 isSubmenu = true,
                 helpText = "Open the classic blue VGA Award BIOS interface mode immediately.",
                 action = AptioRowAction.SWITCH_AWARD_BIOS
+            ),
+            AptioMenuItem(
+                id = "exit_backup_restore",
+                label = "Survive-Uninstall Backup",
+                valueText = if (state.backupState.shouldShowSevenDayReminder()) "[7D DUE]" else "[Ready]",
+                isSubmenu = true,
+                helpText = "Export/Import .maestro-backup.zip (Full, Modules, Settings, Game Booster Profiles), last auto-backup status, 7-day reminder & restore verification.",
+                action = AptioRowAction.OPEN_BACKUP_RESTORE
             ),
             AptioMenuItem(
                 id = "exit_wizard",

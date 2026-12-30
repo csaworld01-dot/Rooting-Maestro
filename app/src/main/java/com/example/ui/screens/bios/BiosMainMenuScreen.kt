@@ -170,6 +170,13 @@ fun BiosMainMenuScreen(
             rightTag = if (state.gameBooster.activeSnapshot != null) "ACTIVE" else "BOOST",
             helpText = "Real built-in Game Booster (not a module): per-game profiles, Thermal Guard (>45°C / >48°C), auto-restore on exit, and Boost Log.",
             testTag = "bios_menu_game_booster"
+        ),
+        BiosMenuEntry(
+            index = 15,
+            title = "Survive-Uninstall Backup",
+            rightTag = if (state.backupState.shouldShowSevenDayReminder()) "7D DUE" else "BACKUP",
+            helpText = "Export/Import .maestro-backup.zip in Downloads/MaestroBackup (modules, settings, checklist, SU policy, Game Booster profiles, File Manager prefs, Lab). Auto-backup keeps last 3.",
+            testTag = "bios_menu_backup_system"
         )
     )
 
@@ -193,6 +200,7 @@ fun BiosMainMenuScreen(
             12 -> onSwitchDesign(UiDesignMode.MATERIAL3)
             13 -> onSwitchDesign(UiDesignMode.APTIO_BIOS)
             14 -> onNavigate(BiosScreen.GAME_BOOSTER)
+            15 -> onNavigate(BiosScreen.BACKUP_SYSTEM)
         }
     }
 

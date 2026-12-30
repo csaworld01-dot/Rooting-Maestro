@@ -4,6 +4,16 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.BackupBundle
+import com.example.data.model.BackupChecklistPayload
+import com.example.data.model.BackupFileManagerPayload
+import com.example.data.model.BackupManifest
+import com.example.data.model.BackupRestoreResult
+import com.example.data.model.BackupScope
+import com.example.data.model.BackupSecretLabPayload
+import com.example.data.model.BackupSettingsPayload
+import com.example.data.model.BackupSuPolicyEntry
+import com.example.data.model.BackupUiState
 import com.example.data.model.BiosPaletteMode
 import com.example.data.model.BiosScreen
 import com.example.data.model.CommandCategory
@@ -85,6 +95,7 @@ import com.example.data.repository.TerminalLine
 import com.example.data.repository.TerminalLineKind
 import com.example.data.repository.TerminalSessionEngine
 import com.example.data.repository.GameBoosterEngine
+import com.example.data.repository.SurviveUninstallBackupEngine
 import com.example.data.repository.TerminalSessionState
 import com.example.data.repository.WebLookupService
 import com.example.data.repository.runSuScriptCompat
@@ -195,7 +206,9 @@ data class MaestroUiState(
     // v1.3.9 Stable: Built-in Game Booster & File Manager Encryption state
     val gameBooster: GameBoosterUiState = GameBoosterUiState(),
     val gameBoosterOpen: Boolean = false,
-    val encryptionWarningSeen: Boolean = false
+    val encryptionWarningSeen: Boolean = false,
+    // Survive Uninstall Backup System state
+    val backupState: BackupUiState = BackupUiState()
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -268,6 +281,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private var terminalJob: Job? = null
     private var terminalLineSeq: Long = 10L
     private var gameBoostMonitorJob: Job? = null
+    private var autoBackupJob: Job? = null
     private var recoveredSnapshotHandled = false
 
     init {
@@ -304,6 +318,12 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         setupDone = stored.setupDone,
                         userRole = stored.userRole,
                         encryptionWarningSeen = stored.encryptionWarningSeen,
+                        backupState = state.backupState.copy(
+                            lastAutoBackupMs = stored.lastAutoBackupMs,
+                            lastManualExportMs = stored.lastManualExportMs,
+                            lastBackupLocation = stored.lastBackupLocation,
+                            autoBackupCount = SurviveUninstallBackupEngine.listAutoBackups(getApplication()).size
+                        ),
                         gameBooster = state.gameBooster.copy(
                             profiles = if (stored.gameBoosterProfilesJson.isNotBlank()) {
                                 GameBoosterEngine.decodeProfiles(stored.gameBoosterProfilesJson)
@@ -370,17 +390,37 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateFileManagerTabs(transform: (FileManagerTabsState) -> FileManagerTabsState) {
-        _uiState.update { it.copy(fileManagerTabsState = transform(it.fileManagerTabsState)) }
+        val next = transform(_uiState.value.fileManagerTabsState)
+        _uiState.update { it.copy(fileManagerTabsState = next) }
+        val active = next.activeTab
+        val payload = BackupFileManagerPayload(
+            homePath = initialHomePath,
+            tabPaths = next.tabs.map { it.path },
+            activeTabIndex = next.tabs.indexOfFirst { it.id == next.activeTabId }.coerceAtLeast(0),
+            showHidden = active.showHidden,
+            sortMode = "NAME",
+            preferredBackend = active.preferredBackend.name,
+            encryptionWarningSeen = _uiState.value.encryptionWarningSeen
+        )
+        viewModelScope.launch {
+            preferences.setFileManagerPrefsJson(SurviveUninstallBackupEngine.encodeFileManagerPrefs(payload))
+        }
     }
 
     fun setDesignMode(mode: UiDesignMode) {
         _uiState.update { it.copy(designMode = mode, showBiosHelpDialog = false) }
-        viewModelScope.launch { preferences.setDesignMode(mode) }
+        viewModelScope.launch {
+            preferences.setDesignMode(mode)
+            scheduleAutoBackup("theme change")
+        }
     }
 
     fun setUserRole(role: UserRole) {
         _uiState.update { it.copy(userRole = role) }
-        viewModelScope.launch { preferences.setUserRole(role) }
+        viewModelScope.launch {
+            preferences.setUserRole(role)
+            scheduleAutoBackup("persona change")
+        }
     }
 
     fun completeSetupWizard() {
@@ -417,13 +457,19 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     fun setDarkPref(pref: MaterialDarkPref) {
         _uiState.update { it.copy(darkPref = pref) }
-        viewModelScope.launch { preferences.setDarkPref(pref) }
+        viewModelScope.launch {
+            preferences.setDarkPref(pref)
+            scheduleAutoBackup("dark mode change")
+        }
     }
 
     fun toggleBiosScanlines() {
         val next = !_uiState.value.biosScanlinesEnabled
         _uiState.update { it.copy(biosScanlinesEnabled = next) }
-        viewModelScope.launch { preferences.setBiosScanlines(next) }
+        viewModelScope.launch {
+            preferences.setBiosScanlines(next)
+            scheduleAutoBackup("scanlines change")
+        }
     }
 
     fun toggleLegacySu() {
@@ -437,6 +483,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     else "Legacy SU disabled"
                 )
             )
+            scheduleAutoBackup("legacy SU toggle")
         }
         if (_uiState.value.rootAccess.status != RootStatusLevel.UNKNOWN) {
             checkRootAccess()
@@ -456,6 +503,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 "API cap set — Rooting Maestro now uses max API $eff"
             }
             _events.emit(MaestroUiEvent.ShowMessage(label))
+            scheduleAutoBackup("API cap change")
         }
     }
 
@@ -546,7 +594,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 guideWebLookup = WebLookupState.Idle
             )
         }
-        viewModelScope.launch { preferences.setRootEngine(engine) }
+        viewModelScope.launch {
+            preferences.setRootEngine(engine)
+            scheduleAutoBackup("engine change")
+        }
         val st = _uiState.value
         if (st.activeMaterialTab == MaterialTab.GUIDE || st.activeBiosScreen == BiosScreen.GUIDE_LIST) {
             runGuideWebLookup()
@@ -709,7 +760,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     fun setBiosPaletteMode(mode: BiosPaletteMode) {
         _uiState.update { it.copy(biosPaletteMode = mode) }
-        viewModelScope.launch { preferences.setBiosPaletteMode(mode) }
+        viewModelScope.launch {
+            preferences.setBiosPaletteMode(mode)
+            scheduleAutoBackup("BIOS palette change")
+        }
     }
 
     fun unlockDevFlag() {
@@ -1231,6 +1285,17 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 onSuccess = { msg ->
                     _events.emit(MaestroUiEvent.ShowMessage(msg))
                     refreshSuperuserData()
+                    val mirrored = _uiState.value.superuserPolicies.map {
+                        BackupSuPolicyEntry(
+                            uid = it.uid,
+                            packageName = it.packageName,
+                            appName = it.appName,
+                            decisionId = it.decision.id,
+                            rememberForever = it.rememberForever,
+                            lastUpdatedMs = it.lastUpdatedMs
+                        )
+                    }
+                    preferences.setSuPoliciesBackupJson(SurviveUninstallBackupEngine.encodeSuPolicies(mirrored))
                 },
                 onFailure = { err ->
                     _events.emit(MaestroUiEvent.ShowMessage(err.message ?: "Policy update failed"))
@@ -1656,6 +1721,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         terminalJob?.cancel()
         verifySessionJob?.cancel()
         gameBoostMonitorJob?.cancel()
+        autoBackupJob?.cancel()
         shizukuShellManager.unregisterListeners()
     }
 
@@ -2076,8 +2142,21 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(moduleZipState = ModuleZipState.InstallFinished(info, code, output))
             }
             if (code == 0) {
+                // Archive module ZIP locally so Survive-Uninstall backup captures it.
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        SurviveUninstallBackupEngine.archiveInstalledModuleZip(
+                            context = getApplication(),
+                            moduleId = info.moduleId ?: info.fileName.removeSuffix(".zip"),
+                            sourceUri = Uri.parse(info.uriString),
+                            displayName = info.moduleName ?: info.fileName,
+                            version = info.moduleVersion ?: "?"
+                        )
+                    }
+                }
                 _events.emit(MaestroUiEvent.ShowMessage("Module installed! Reboot to activate."))
                 refreshInstalledModules()
+                scheduleAutoBackup("module install")
             } else {
                 _events.emit(MaestroUiEvent.ShowMessage("Install exited with code $code"))
             }
@@ -2212,6 +2291,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             preferences.setGameBoosterProfilesJson(GameBoosterEngine.encodeProfiles(updatedProfiles))
+            scheduleAutoBackup("Game Booster profile change")
         }
     }
 
@@ -2470,5 +2550,328 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     fun clearBoostLogs() {
         _uiState.update { it.copy(gameBooster = it.gameBooster.copy(logs = emptyList())) }
         viewModelScope.launch { preferences.setGameBoosterLogsJson("") }
+    }
+
+    // --- Survive Uninstall Backup System ---
+
+    fun dismissRestoreResultDialog() {
+        _uiState.update { it.copy(backupState = it.backupState.copy(showRestoreResultDialog = false)) }
+    }
+
+    fun reopenRestoreResultDialog() {
+        if (_uiState.value.backupState.lastRestoreResult != null) {
+            _uiState.update { it.copy(backupState = it.backupState.copy(showRestoreResultDialog = true)) }
+        }
+    }
+
+    fun exportBackup(scope: BackupScope = BackupScope.ALL) {
+        if (_uiState.value.backupState.busy) return
+        _uiState.update {
+            it.copy(backupState = it.backupState.copy(busy = true, statusMessage = "Creating ${scope.label} archive..."))
+        }
+        viewModelScope.launch {
+            val bundle = buildCurrentBackupBundle(scope = scope, isAutoBackup = false)
+            val res = SurviveUninstallBackupEngine.exportToDownloads(
+                context = getApplication(),
+                bundle = bundle,
+                isAutoBackup = false
+            )
+            res.fold(
+                onSuccess = { exported ->
+                    preferences.setLastManualExport(exported.createdAtMs, exported.locationDisplay)
+                    val msg = buildString {
+                        append("Exported ${scope.label} to ${exported.locationDisplay} ")
+                        append("(${SurviveUninstallBackupEngine.formatSize(exported.sizeBytes)})")
+                        if (!exported.warning.isNullOrBlank()) append(" — ${exported.warning}")
+                    }
+                    _uiState.update {
+                        it.copy(
+                            backupState = it.backupState.copy(
+                                busy = false,
+                                lastManualExportMs = exported.createdAtMs,
+                                lastBackupLocation = exported.locationDisplay,
+                                lastExportResult = exported,
+                                statusMessage = msg
+                            )
+                        )
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage("Saved ${exported.fileName} to ${exported.locationDisplay}"))
+                },
+                onFailure = { err ->
+                    val errMsg = "Backup export failed: ${err.message ?: "Unknown error"}"
+                    _uiState.update {
+                        it.copy(backupState = it.backupState.copy(busy = false, statusMessage = errMsg))
+                    }
+                    _events.emit(MaestroUiEvent.ShowMessage(errMsg))
+                }
+            )
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        if (_uiState.value.backupState.busy) return
+        val app = getApplication<Application>()
+        _uiState.update {
+            it.copy(backupState = it.backupState.copy(busy = true, statusMessage = "Validating backup archive before restoring..."))
+        }
+        viewModelScope.launch {
+            val sourceName = runCatching {
+                app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "backup.maestro-backup.zip"
+
+            // Step 1: Validate ENTIRE archive BEFORE touching any stored data!
+            val parsedResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        SurviveUninstallBackupEngine.parseAndValidateBackupZip(stream).getOrThrow()
+                    } ?: error("Could not open selected backup file.")
+                }
+            }
+
+            val bundle = parsedResult.getOrElse { err ->
+                val failReport = BackupRestoreResult(
+                    success = false,
+                    sourceName = sourceName,
+                    scope = BackupScope.ALL,
+                    restoredModules = 0,
+                    restoredSettings = 0,
+                    restoredProfiles = 0,
+                    failedCount = 1,
+                    items = listOf(
+                        com.example.data.model.RestoreCheckItem(
+                            category = "Validation",
+                            name = sourceName,
+                            expected = "Valid .maestro-backup.zip",
+                            actual = "Invalid",
+                            status = com.example.data.model.RestoreItemStatus.FAILED,
+                            reason = err.message ?: "Archive validation failed"
+                        )
+                    ),
+                    errorMessage = err.message ?: "Invalid backup archive"
+                )
+                _uiState.update {
+                    it.copy(
+                        backupState = it.backupState.copy(
+                            busy = false,
+                            statusMessage = failReport.summaryHeadline,
+                            lastRestoreResult = failReport,
+                            showRestoreResultDialog = true
+                        )
+                    )
+                }
+                _events.emit(MaestroUiEvent.ShowMessage("Invalid backup — old data kept safe!"))
+                return@launch
+            }
+
+            // Step 2: Apply validated bundle atomically to DataStore & module archive storage
+            preferences.applyBackupBundle(bundle)
+
+            val moduleItems = withContext(Dispatchers.IO) {
+                if (bundle.manifest.scope == BackupScope.ALL || bundle.manifest.scope == BackupScope.MODULES) {
+                    SurviveUninstallBackupEngine.restoreModulesToDir(
+                        targetDir = SurviveUninstallBackupEngine.moduleArchiveDir(app),
+                        modules = bundle.modules,
+                        moduleZipBytes = bundle.moduleZipBytes
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+
+            // Apply SU policies live if root is currently active
+            val suPath = _uiState.value.rootAccess.suPathFound
+            if (!suPath.isNullOrBlank() && _uiState.value.rootAccess.status == RootStatusLevel.GRANTED && bundle.suPolicies != null) {
+                bundle.suPolicies.forEach { p ->
+                    runCatching {
+                        maestroSuEngine.saveSuperuserPolicy(
+                            suPath = suPath,
+                            uid = p.uid,
+                            decision = SuPolicyDecision.fromId(p.decisionId),
+                            rememberForever = p.rememberForever,
+                            appLabel = p.appName
+                        )
+                    }
+                }
+                refreshSuperuserData()
+            }
+
+            // Step 3: Re-read persisted preferences & verify every restored item
+            val after = preferences.currentSettings()
+            val actualSettings = BackupSettingsPayload(
+                designModeId = after.designMode.id,
+                darkPrefId = after.darkPref.id,
+                selectedEngineId = after.selectedEngine.id,
+                biosPaletteModeId = after.biosPaletteMode.id,
+                biosScanlinesEnabled = after.biosScanlinesEnabled,
+                setupDone = after.setupDone,
+                userRoleId = after.userRole.id,
+                legacySuEnabled = after.legacySuEnabled,
+                apiCapOverride = after.apiCapOverride,
+                maestroGithubRepo = after.maestroGithubRepo
+            )
+            val actualChecklist = BackupChecklistPayload(
+                completedStepIds = after.completedStepIds,
+                bookmarkedCommandIds = after.bookmarkedCommandIds
+            )
+            val actualSuCount = if (after.suPoliciesBackupJson.isNotBlank()) {
+                runCatching { SurviveUninstallBackupEngine.decodeSuPolicies(after.suPoliciesBackupJson).size }.getOrNull()
+            } else if (bundle.suPolicies?.isEmpty() == true) 0 else null
+            val actualFm = if (after.fileManagerPrefsJson.isNotBlank()) {
+                runCatching { SurviveUninstallBackupEngine.decodeFileManagerPrefs(after.fileManagerPrefsJson) }.getOrNull()
+            } else {
+                BackupFileManagerPayload(encryptionWarningSeen = after.encryptionWarningSeen)
+            }
+            val actualLab = BackupSecretLabPayload(
+                devFlagUnlocked = after.devFlagUnlocked,
+                biosPaletteModeId = after.biosPaletteMode.id,
+                biosScanlinesEnabled = after.biosScanlinesEnabled
+            )
+
+            val report = SurviveUninstallBackupEngine.buildRestoreVerificationReport(
+                sourceName = sourceName,
+                expected = bundle,
+                actualSettings = actualSettings,
+                actualChecklist = actualChecklist,
+                actualSuPoliciesCount = actualSuCount,
+                actualFileManager = actualFm,
+                actualSecretLab = actualLab,
+                actualGbProfilesJson = after.gameBoosterProfilesJson,
+                moduleItems = moduleItems
+            )
+
+            _uiState.update {
+                it.copy(
+                    backupState = it.backupState.copy(
+                        busy = false,
+                        statusMessage = report.summaryHeadline,
+                        lastRestoreResult = report,
+                        showRestoreResultDialog = true
+                    )
+                )
+            }
+            _events.emit(MaestroUiEvent.ShowMessage(report.summaryHeadline))
+        }
+    }
+
+    private fun scheduleAutoBackup(reason: String) {
+        autoBackupJob?.cancel()
+        autoBackupJob = viewModelScope.launch {
+            delay(800L)
+            if (!_uiState.value.settingsLoaded) return@launch
+            val bundle = buildCurrentBackupBundle(scope = BackupScope.ALL, isAutoBackup = true)
+            val res = SurviveUninstallBackupEngine.exportToDownloads(
+                context = getApplication(),
+                bundle = bundle,
+                isAutoBackup = true
+            )
+            res.onSuccess { exported ->
+                preferences.setLastAutoBackup(exported.createdAtMs, exported.locationDisplay)
+                val count = SurviveUninstallBackupEngine.listAutoBackups(getApplication()).size
+                _uiState.update {
+                    it.copy(
+                        backupState = it.backupState.copy(
+                            lastAutoBackupMs = exported.createdAtMs,
+                            autoBackupCount = count,
+                            statusMessage = "Auto-backup saved ($reason)"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun buildCurrentBackupBundle(
+        scope: BackupScope,
+        isAutoBackup: Boolean
+    ): BackupBundle = withContext(Dispatchers.IO) {
+        val stored = preferences.currentSettings()
+        val state = _uiState.value
+
+        val settings = BackupSettingsPayload(
+            designModeId = stored.designMode.id,
+            darkPrefId = stored.darkPref.id,
+            selectedEngineId = stored.selectedEngine.id,
+            biosPaletteModeId = stored.biosPaletteMode.id,
+            biosScanlinesEnabled = stored.biosScanlinesEnabled,
+            setupDone = stored.setupDone,
+            userRoleId = stored.userRole.id,
+            legacySuEnabled = stored.legacySuEnabled,
+            apiCapOverride = stored.apiCapOverride,
+            maestroGithubRepo = stored.maestroGithubRepo
+        )
+        val checklist = BackupChecklistPayload(
+            completedStepIds = stored.completedStepIds,
+            bookmarkedCommandIds = stored.bookmarkedCommandIds
+        )
+        val suPolicies = if (state.superuserPolicies.isNotEmpty()) {
+            state.superuserPolicies.map {
+                BackupSuPolicyEntry(
+                    uid = it.uid,
+                    packageName = it.packageName,
+                    appName = it.appName,
+                    decisionId = it.decision.id,
+                    rememberForever = it.rememberForever,
+                    lastUpdatedMs = it.lastUpdatedMs
+                )
+            }
+        } else {
+            runCatching { SurviveUninstallBackupEngine.decodeSuPolicies(stored.suPoliciesBackupJson) }
+                .getOrDefault(emptyList())
+        }
+        val activeTab = state.fileManagerTabsState.activeTab
+        val fmPrefs = if (stored.fileManagerPrefsJson.isNotBlank()) {
+            runCatching {
+                SurviveUninstallBackupEngine.decodeFileManagerPrefs(stored.fileManagerPrefsJson)
+                    .copy(encryptionWarningSeen = stored.encryptionWarningSeen)
+            }.getOrDefault(
+                BackupFileManagerPayload(
+                    homePath = initialHomePath,
+                    tabPaths = state.fileManagerTabsState.tabs.map { it.path },
+                    showHidden = activeTab.showHidden,
+                    sortMode = "NAME",
+                    preferredBackend = activeTab.preferredBackend.name,
+                    encryptionWarningSeen = stored.encryptionWarningSeen
+                )
+            )
+        } else {
+            BackupFileManagerPayload(
+                homePath = initialHomePath,
+                tabPaths = state.fileManagerTabsState.tabs.map { it.path },
+                showHidden = activeTab.showHidden,
+                sortMode = "NAME",
+                preferredBackend = activeTab.preferredBackend.name,
+                encryptionWarningSeen = stored.encryptionWarningSeen
+            )
+        }
+        val lab = BackupSecretLabPayload(
+            devFlagUnlocked = stored.devFlagUnlocked,
+            biosPaletteModeId = stored.biosPaletteMode.id,
+            biosScanlinesEnabled = stored.biosScanlinesEnabled
+        )
+        val (modules, moduleZips) = if (scope == BackupScope.ALL || scope == BackupScope.MODULES) {
+            SurviveUninstallBackupEngine.loadArchivedModules(getApplication())
+        } else {
+            emptyList<com.example.data.model.BackupModuleEntry>() to emptyMap()
+        }
+
+        BackupBundle(
+            manifest = BackupManifest(
+                formatVersion = SurviveUninstallBackupEngine.BACKUP_FORMAT_VERSION,
+                appVersion = "1.3.9 Stable",
+                scope = scope,
+                createdAtMs = System.currentTimeMillis(),
+                isAutoBackup = isAutoBackup
+            ),
+            settings = settings,
+            checklist = checklist,
+            suPolicies = suPolicies,
+            gameBoosterProfilesJson = stored.gameBoosterProfilesJson,
+            gameBoosterLogsJson = stored.gameBoosterLogsJson,
+            fileManagerPrefs = fmPrefs,
+            secretLab = lab,
+            modules = modules,
+            moduleZipBytes = moduleZips
+        )
     }
 }

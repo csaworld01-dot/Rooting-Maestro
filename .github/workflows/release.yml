@@ -45,6 +45,7 @@ jobs:
             echo "::error::Missing signing secrets (KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
             exit 1
           fi
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           ./gradlew :app:verifyReleaseSigning :app:assembleRelease --no-daemon
 
       - name: Verify APK signature is not debug-signed

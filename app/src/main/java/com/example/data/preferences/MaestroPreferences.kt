@@ -6,15 +6,19 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.BackupBundle
 import com.example.data.model.BiosPaletteMode
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.RootEngine
 import com.example.data.model.UiDesignMode
 import com.example.data.model.UserRole
+import com.example.data.repository.SurviveUninstallBackupEngine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.maestroDataStore: DataStore<Preferences> by preferencesDataStore(name = "rooting_maestro_prefs")
@@ -37,7 +41,12 @@ data class StoredSettings(
     val gameBoosterProfilesJson: String = "",
     val gameBoosterActiveSnapshotJson: String = "",
     val gameBoosterLogsJson: String = "",
-    val encryptionWarningSeen: Boolean = false
+    val encryptionWarningSeen: Boolean = false,
+    val lastAutoBackupMs: Long = 0L,
+    val lastManualExportMs: Long = 0L,
+    val lastBackupLocation: String = "Downloads/MaestroBackup",
+    val fileManagerPrefsJson: String = "",
+    val suPoliciesBackupJson: String = ""
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -61,6 +70,11 @@ class MaestroPreferences(private val context: Context) {
         val GB_ACTIVE_SNAPSHOT = stringPreferencesKey("game_booster_active_snapshot")
         val GB_LOGS = stringPreferencesKey("game_booster_logs")
         val ENC_WARNING_SEEN = booleanPreferencesKey("encryption_warning_seen")
+        val LAST_AUTO_BACKUP_MS = longPreferencesKey("last_auto_backup_ms")
+        val LAST_MANUAL_EXPORT_MS = longPreferencesKey("last_manual_export_ms")
+        val LAST_BACKUP_LOCATION = stringPreferencesKey("last_backup_location")
+        val FILE_MANAGER_PREFS_JSON = stringPreferencesKey("file_manager_prefs_json")
+        val SU_POLICIES_BACKUP_JSON = stringPreferencesKey("su_policies_backup_json")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -82,9 +96,16 @@ class MaestroPreferences(private val context: Context) {
             gameBoosterProfilesJson = prefs[Keys.GB_PROFILES] ?: "",
             gameBoosterActiveSnapshotJson = prefs[Keys.GB_ACTIVE_SNAPSHOT] ?: "",
             gameBoosterLogsJson = prefs[Keys.GB_LOGS] ?: "",
-            encryptionWarningSeen = prefs[Keys.ENC_WARNING_SEEN] ?: false
+            encryptionWarningSeen = prefs[Keys.ENC_WARNING_SEEN] ?: false,
+            lastAutoBackupMs = prefs[Keys.LAST_AUTO_BACKUP_MS] ?: 0L,
+            lastManualExportMs = prefs[Keys.LAST_MANUAL_EXPORT_MS] ?: 0L,
+            lastBackupLocation = prefs[Keys.LAST_BACKUP_LOCATION] ?: "Downloads/MaestroBackup",
+            fileManagerPrefsJson = prefs[Keys.FILE_MANAGER_PREFS_JSON] ?: "",
+            suPoliciesBackupJson = prefs[Keys.SU_POLICIES_BACKUP_JSON] ?: ""
         )
     }
+
+    suspend fun currentSettings(): StoredSettings = settingsFlow.first()
 
     suspend fun setDesignMode(mode: UiDesignMode) {
         context.maestroDataStore.edit { it[Keys.DESIGN_MODE] = mode.id }
@@ -148,6 +169,73 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setEncryptionWarningSeen(seen: Boolean) {
         context.maestroDataStore.edit { it[Keys.ENC_WARNING_SEEN] = seen }
+    }
+
+    suspend fun setLastAutoBackup(timestampMs: Long, location: String? = null) {
+        context.maestroDataStore.edit {
+            it[Keys.LAST_AUTO_BACKUP_MS] = timestampMs
+            if (!location.isNullOrBlank()) {
+                it[Keys.LAST_BACKUP_LOCATION] = location
+            }
+        }
+    }
+
+    suspend fun setLastManualExport(timestampMs: Long, location: String) {
+        context.maestroDataStore.edit {
+            it[Keys.LAST_MANUAL_EXPORT_MS] = timestampMs
+            it[Keys.LAST_BACKUP_LOCATION] = location
+        }
+    }
+
+    suspend fun setFileManagerPrefsJson(json: String) {
+        context.maestroDataStore.edit { it[Keys.FILE_MANAGER_PREFS_JSON] = json }
+    }
+
+    suspend fun setSuPoliciesBackupJson(json: String) {
+        context.maestroDataStore.edit { it[Keys.SU_POLICIES_BACKUP_JSON] = json }
+    }
+
+    /**
+     * Atomically applies only the sections present in a validated [BackupBundle].
+     * Never clears unrelated preferences for partial backups (e.g. Modules Only or Game Booster Only).
+     */
+    suspend fun applyBackupBundle(bundle: BackupBundle) {
+        context.maestroDataStore.edit { prefs ->
+            bundle.settings?.let { s ->
+                prefs[Keys.DESIGN_MODE] = UiDesignMode.fromId(s.designModeId).id
+                prefs[Keys.DARK_PREF] = MaterialDarkPref.fromId(s.darkPrefId).id
+                prefs[Keys.ROOT_ENGINE] = RootEngine.fromId(s.selectedEngineId).id
+                prefs[Keys.BIOS_PALETTE] = BiosPaletteMode.fromId(s.biosPaletteModeId).id
+                prefs[Keys.BIOS_SCANLINES] = s.biosScanlinesEnabled
+                prefs[Keys.SETUP_DONE] = s.setupDone
+                prefs[Keys.USER_ROLE] = UserRole.fromId(s.userRoleId).id
+                prefs[Keys.LEGACY_SU_ENABLED] = s.legacySuEnabled
+                prefs[Keys.API_CAP_OVERRIDE] = s.apiCapOverride.coerceAtLeast(0)
+                prefs[Keys.MAESTRO_GITHUB_REPO] = s.maestroGithubRepo
+            }
+            bundle.checklist?.let { c ->
+                prefs[Keys.COMPLETED_STEPS] = c.completedStepIds
+                prefs[Keys.BOOKMARKED_CMDS] = c.bookmarkedCommandIds
+            }
+            bundle.suPolicies?.let { policies ->
+                prefs[Keys.SU_POLICIES_BACKUP_JSON] = SurviveUninstallBackupEngine.encodeSuPolicies(policies)
+            }
+            bundle.fileManagerPrefs?.let { fm ->
+                prefs[Keys.FILE_MANAGER_PREFS_JSON] = SurviveUninstallBackupEngine.encodeFileManagerPrefs(fm)
+                prefs[Keys.ENC_WARNING_SEEN] = fm.encryptionWarningSeen
+            }
+            bundle.secretLab?.let { lab ->
+                prefs[Keys.DEV_FLAG_UNLOCKED] = lab.devFlagUnlocked
+                prefs[Keys.BIOS_PALETTE] = BiosPaletteMode.fromId(lab.biosPaletteModeId).id
+                prefs[Keys.BIOS_SCANLINES] = lab.biosScanlinesEnabled
+            }
+            bundle.gameBoosterProfilesJson?.let { json ->
+                prefs[Keys.GB_PROFILES] = json
+            }
+            bundle.gameBoosterLogsJson?.let { logs ->
+                if (logs.isNotBlank()) prefs[Keys.GB_LOGS] = logs
+            }
+        }
     }
 
     suspend fun toggleStepCompleted(stepId: String) {

@@ -50,7 +50,8 @@ fun AwardBiosRootShell(
     viewModel: MaestroViewModel,
     snackbarHostState: SnackbarHostState,
     onPickImageFile: () -> Unit,
-    onPickModuleZip: () -> Unit
+    onPickModuleZip: () -> Unit,
+    onPickBackupZip: () -> Unit = {}
 ) {
     val canGoBack = state.activeBiosScreen != BiosScreen.MAIN_MENU || state.showBiosHelpDialog
     BackHandler(enabled = canGoBack) {
@@ -265,6 +266,11 @@ fun AwardBiosRootShell(
                             onClearLogs = viewModel::clearBoostLogs
                         )
                     }
+                    BiosScreen.BACKUP_SYSTEM -> BiosBackupScreen(
+                        state = state,
+                        onExportBackup = viewModel::exportBackup,
+                        onImportBackup = onPickBackupZip
+                    )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,
                         onSelectPalette = viewModel::setBiosPaletteMode,

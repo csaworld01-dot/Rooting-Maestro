@@ -91,7 +91,8 @@ fun MaterialMaestroApp(
     viewModel: MaestroViewModel,
     snackbarHostState: SnackbarHostState,
     onPickImageFile: () -> Unit,
-    onPickModuleZip: () -> Unit
+    onPickModuleZip: () -> Unit,
+    onPickBackupZip: () -> Unit = {}
 ) {
     // Allow hardware Back to pop out of Technician / Life Saver sub-screens, then return to Home tab
     BackHandler(
@@ -520,13 +521,29 @@ fun MaterialMaestroApp(
                                 onSelectUserRole = viewModel::setUserRole,
                                 onToggleBiosScanlines = viewModel::toggleBiosScanlines,
                                 onToggleLegacySu = viewModel::toggleLegacySu,
-                                onResetProgress = viewModel::resetProgress
+                                onResetProgress = viewModel::resetProgress,
+                                onExportBackup = viewModel::exportBackup,
+                                onImportBackup = onPickBackupZip,
+                                onViewLastRestoreReport = {
+                                    // Show dialog for the latest restore report if present
+                                    state.backupState.lastRestoreResult?.let {
+                                        viewModel.reopenRestoreResultDialog()
+                                    }
+                                },
+                                onDismissRestoreReport = viewModel::dismissRestoreResultDialog
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (state.backupState.showRestoreResultDialog && state.backupState.lastRestoreResult != null) {
+        RestoreCheckResultDialog(
+            result = state.backupState.lastRestoreResult,
+            onDismiss = viewModel::dismissRestoreResultDialog
+        )
     }
 
     if (state.showReinstallMaestroDialog) {

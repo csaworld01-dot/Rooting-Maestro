@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BackupScope
 import com.example.data.model.MaterialDarkPref
 import com.example.data.model.UiDesignMode
 import com.example.data.model.UserRole
@@ -54,6 +55,10 @@ fun MaterialHelpScreen(
     onToggleBiosScanlines: () -> Unit,
     onToggleLegacySu: () -> Unit,
     onResetProgress: () -> Unit,
+    onExportBackup: (BackupScope) -> Unit = {},
+    onImportBackup: () -> Unit = {},
+    onViewLastRestoreReport: () -> Unit = {},
+    onDismissRestoreReport: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -206,6 +211,16 @@ fun MaterialHelpScreen(
                         }
                     }
                 }
+            }
+
+            // Survive-Uninstall Backup System
+            item {
+                BackupSettingsCard(
+                    backupState = state.backupState,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                    onViewLastRestoreReport = onViewLastRestoreReport
+                )
             }
 
             // Safety Notices Header

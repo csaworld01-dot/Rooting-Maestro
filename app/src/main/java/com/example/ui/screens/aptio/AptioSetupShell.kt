@@ -59,6 +59,7 @@ fun AptioSetupShell(
     viewModel: MaestroViewModel,
     onPickImageFile: () -> Unit,
     onPickModuleZip: () -> Unit,
+    onPickBackupZip: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeTab by rememberSaveable { mutableStateOf(AptioTab.MAIN) }
@@ -168,6 +169,9 @@ fun AptioSetupShell(
             AptioRowAction.OPEN_GAME_BOOSTER -> {
                 viewModel.refreshGameBoosterTemp()
                 activeSubmenu = AptioSubmenu.GAME_BOOSTER
+            }
+            AptioRowAction.OPEN_BACKUP_RESTORE -> {
+                activeSubmenu = AptioSubmenu.BACKUP_RESTORE
             }
             AptioRowAction.OPEN_BOOT_IMAGE_PICKER -> onPickImageFile()
             AptioRowAction.OPEN_MODULE_ZIP_PICKER -> onPickModuleZip()
@@ -349,6 +353,8 @@ fun AptioSetupShell(
                                         viewModel.setDesignMode(UiDesignMode.MATERIAL3)
                                     },
                                     onUndoAllBoosts = { viewModel.undoAllBoosts() },
+                                    onExportBackup = { viewModel.exportBackup(it) },
+                                    onImportBackup = onPickBackupZip,
                                     onBack = { activeSubmenu = null }
                                 )
                             } else {
@@ -721,6 +727,8 @@ private fun AptioSubmenuContent(
     onToggleStep: (String) -> Unit,
     onOpenGameBoosterM3: () -> Unit,
     onUndoAllBoosts: () -> Unit,
+    onExportBackup: (com.example.data.model.BackupScope) -> Unit,
+    onImportBackup: () -> Unit,
     onBack: () -> Unit
 ) {
     Row(
@@ -980,6 +988,106 @@ private fun AptioSubmenuContent(
                             focused = false,
                             tag = "aptio_gb_undo_all",
                             onClick = onUndoAllBoosts
+                        )
+                    }
+                }
+            }
+        }
+        AptioSubmenu.BACKUP_RESTORE -> {
+            val bs = state.backupState
+            val lastAuto = com.example.data.repository.SurviveUninstallBackupEngine.formatTimestamp(bs.lastAutoBackupMs)
+            val lastManual = com.example.data.repository.SurviveUninstallBackupEngine.formatTimestamp(bs.lastManualExportMs)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "SURVIVE-UNINSTALL BACKUP SYSTEM",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = AptioColors.RoyalBlue
+                )
+                Text(
+                    text = "Target      : Downloads/MaestroBackup\n" +
+                        "Auto-Backup : $lastAuto (${bs.autoBackupCount}/3)\n" +
+                        "Last Export : $lastManual",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = AptioColors.PureBlack
+                )
+                if (bs.shouldShowSevenDayReminder()) {
+                    Text(
+                        text = "[!] ${bs.reminderText()}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = AptioColors.RoyalBlue
+                    )
+                }
+                bs.statusMessage?.let { msg ->
+                    Text(
+                        text = "Status: $msg",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        color = AptioColors.DarkGrey
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AptioDialogButton(
+                        text = "[ Export All ]",
+                        focused = true,
+                        tag = "aptio_export_all_backup",
+                        onClick = { onExportBackup(com.example.data.model.BackupScope.ALL) }
+                    )
+                    AptioDialogButton(
+                        text = "[ Import ZIP ]",
+                        focused = false,
+                        tag = "aptio_import_backup",
+                        onClick = onImportBackup
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AptioDialogButton(
+                        text = "[ Modules ]",
+                        focused = false,
+                        tag = "aptio_export_modules_backup",
+                        onClick = { onExportBackup(com.example.data.model.BackupScope.MODULES) }
+                    )
+                    AptioDialogButton(
+                        text = "[ Settings ]",
+                        focused = false,
+                        tag = "aptio_export_settings_backup",
+                        onClick = { onExportBackup(com.example.data.model.BackupScope.SETTINGS) }
+                    )
+                }
+                AptioDialogButton(
+                    text = "[ Game Booster Profiles ]",
+                    focused = false,
+                    tag = "aptio_export_gb_backup",
+                    onClick = { onExportBackup(com.example.data.model.BackupScope.GAME_BOOSTER) }
+                )
+                bs.lastRestoreResult?.let { report ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "RESTORE CHECK: ${report.summaryHeadline}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = AptioColors.RoyalBlue
+                    )
+                    report.errorMessage?.let { err ->
+                        Text(
+                            text = "ERROR: $err",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = AptioColors.PureBlack
+                        )
+                    }
+                    report.items.forEach { item ->
+                        Text(
+                            text = "${item.status.biosTag} ${item.category} - ${item.name}: ${item.reason ?: item.actual}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.sp,
+                            color = AptioColors.PureBlack
                         )
                     }
                 }
