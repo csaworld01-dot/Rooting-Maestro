@@ -427,6 +427,7 @@ enum class BiosScreen {
     SYSTEM_SNAPSHOT,
     APP_AUDITOR,
     FILE_MANAGER,
+    GAME_BOOSTER,
     DEVICE_INFO,
     GUIDE_LIST,
     GUIDE_DETAIL,

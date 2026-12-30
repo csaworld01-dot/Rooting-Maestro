@@ -33,6 +33,7 @@ enum class AptioSubmenu(val title: String) {
     SHELL_OUTPUT("Recent Shell / Terminal Log"),
     SUPERUSER_POLICIES("Superuser App Policies"),
     SAFETY_NOTICES("Safety & Recovery Notices"),
+    GAME_BOOSTER("Built-in Game Booster"),
     GENERAL_HELP("Aptio General Help (F1)")
 }
 
@@ -61,6 +62,7 @@ enum class AptioRowAction {
     OPEN_SHELL_OUTPUT,
     OPEN_MODULE_STORE,
     OPEN_FILE_MANAGER,
+    OPEN_GAME_BOOSTER,
     OPEN_BOOT_IMAGE_PICKER,
     OPEN_MODULE_ZIP_PICKER,
     OPEN_GUIDE_STEPS,
@@ -104,7 +106,7 @@ object AptioMenuBuilder {
         val r = state.rootAccess
         return when (tab) {
             AptioTab.MAIN -> listOf(
-                AptioHeaderPair("BIOS Version", "1.3.9c (Aptio)"),
+                AptioHeaderPair("BIOS Version", "1.3.9 Stable"),
                 AptioHeaderPair("Build Patch", d?.securityPatch?.ifBlank { "Unavailable" } ?: "Unavailable"),
                 AptioHeaderPair("Processor", d?.let { "${it.hardware.ifBlank { it.model }} (${it.primaryAbi})" } ?: "Unavailable"),
                 AptioHeaderPair("Total Memory", d?.let { "${it.totalRamMb} MB" } ?: "Unavailable"),
@@ -251,8 +253,16 @@ object AptioMenuBuilder {
                 id = "adv_files",
                 label = "Open File Manager (M3)",
                 isSubmenu = true,
-                helpText = "Open Maestro File Commander (with browser tabs and Android/media storage) in Material 3 mode.",
+                helpText = "Open Maestro File Commander (with browser tabs, AES-256-GCM/ChaCha20 encryption) in Material 3 mode.",
                 action = AptioRowAction.OPEN_FILE_MANAGER
+            ),
+            AptioMenuItem(
+                id = "adv_game_booster",
+                label = "Built-in Game Booster",
+                valueText = if (state.gameBooster.activeSnapshot != null) "[ACTIVE]" else "[Ready]",
+                isSubmenu = true,
+                helpText = "Open Built-in Game Booster (not a module): Thermal Guard (>45°C / >48°C), per-game profiles, auto-restore on exit.",
+                action = AptioRowAction.OPEN_GAME_BOOSTER
             )
         )
 
@@ -317,6 +327,14 @@ object AptioMenuBuilder {
                 isSubmenu = true,
                 helpText = "Read critical bootloader unlock, dm-verity, data-wipe, and brick recovery warnings.",
                 action = AptioRowAction.OPEN_SAFETY_NOTICES
+            ),
+            AptioMenuItem(
+                id = "sec_file_enc",
+                label = "File Encryption Engine",
+                valueText = "[AES-256-GCM]",
+                isSubmenu = true,
+                helpText = "Integrated inside existing File Manager: AES-256-GCM, ChaCha20-Poly1305, AES-256-CBC+HMAC with PBKDF2 120k iterations. Opens File Manager.",
+                action = AptioRowAction.OPEN_FILE_MANAGER
             ),
             AptioMenuItem(
                 id = "sec_reset_guide",

@@ -163,6 +163,13 @@ fun BiosMainMenuScreen(
             rightTag = "→ AMI",
             helpText = "Switch to the flat grey & royal-blue Aptio Setup Utility (AMI UEFI style) interface mode.",
             testTag = "bios_menu_switch_aptio"
+        ),
+        BiosMenuEntry(
+            index = 14,
+            title = "Built-in Game Booster",
+            rightTag = if (state.gameBooster.activeSnapshot != null) "ACTIVE" else "BOOST",
+            helpText = "Real built-in Game Booster (not a module): per-game profiles, Thermal Guard (>45°C / >48°C), auto-restore on exit, and Boost Log.",
+            testTag = "bios_menu_game_booster"
         )
     )
 
@@ -185,6 +192,7 @@ fun BiosMainMenuScreen(
             11 -> onResetProgress()
             12 -> onSwitchDesign(UiDesignMode.MATERIAL3)
             13 -> onSwitchDesign(UiDesignMode.APTIO_BIOS)
+            14 -> onNavigate(BiosScreen.GAME_BOOSTER)
         }
     }
 
@@ -400,7 +408,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.9c",
+            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.9 Stable",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)

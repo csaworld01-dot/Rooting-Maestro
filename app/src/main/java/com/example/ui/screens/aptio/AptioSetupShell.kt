@@ -165,6 +165,10 @@ fun AptioSetupShell(
                 viewModel.openFileManagerInMaterial()
                 viewModel.setDesignMode(UiDesignMode.MATERIAL3)
             }
+            AptioRowAction.OPEN_GAME_BOOSTER -> {
+                viewModel.refreshGameBoosterTemp()
+                activeSubmenu = AptioSubmenu.GAME_BOOSTER
+            }
             AptioRowAction.OPEN_BOOT_IMAGE_PICKER -> onPickImageFile()
             AptioRowAction.OPEN_MODULE_ZIP_PICKER -> onPickModuleZip()
             AptioRowAction.OPEN_GUIDE_STEPS -> activeSubmenu = AptioSubmenu.GUIDE_STEPS
@@ -340,6 +344,11 @@ fun AptioSetupShell(
                                     submenu = sub,
                                     state = state,
                                     onToggleStep = { viewModel.toggleStepCompleted(it) },
+                                    onOpenGameBoosterM3 = {
+                                        viewModel.openGameBooster()
+                                        viewModel.setDesignMode(UiDesignMode.MATERIAL3)
+                                    },
+                                    onUndoAllBoosts = { viewModel.undoAllBoosts() },
                                     onBack = { activeSubmenu = null }
                                 )
                             } else {
@@ -544,7 +553,7 @@ fun AptioSetupShell(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Version 1.3.9c • Rooting Maestro BIOS Mode",
+                    text = "Version 1.3.9 Stable • Rooting Maestro BIOS Mode",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -710,6 +719,8 @@ private fun AptioSubmenuContent(
     submenu: AptioSubmenu,
     state: MaestroUiState,
     onToggleStep: (String) -> Unit,
+    onOpenGameBoosterM3: () -> Unit,
+    onUndoAllBoosts: () -> Unit,
     onBack: () -> Unit
 ) {
     Row(
@@ -934,10 +945,50 @@ private fun AptioSubmenuContent(
                 }
             }
         }
+        AptioSubmenu.GAME_BOOSTER -> {
+            val gb = state.gameBooster
+            val isRooted = state.rootAccess.status == com.example.data.model.RootStatusLevel.GRANTED
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "BUILT-IN GAME BOOSTER (NOT A MODULE)",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = AptioColors.RoyalBlue
+                )
+                Text(
+                    text = "Privilege   : ${if (isRooted) "ROOT (${state.rootAccess.providerName.ifBlank { "SU" }})" else "LIMITED — Root for FULL Booster"}\n" +
+                        "Thermal     : ${gb.currentTempC?.let { String.format(java.util.Locale.US, "%.1f C", it) } ?: "N/A"} (>45C Balanced, >48C Restore)\n" +
+                        "Saved Prof. : ${gb.profiles.size} game profile(s)\n" +
+                        "Active Boost: ${gb.activeSnapshot?.let { "${it.appLabel} [${it.profile.title}]" } ?: "None"}\n" +
+                        "Audit Logs  : ${gb.logs.size} entry(s)",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = AptioColors.PureBlack
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AptioDialogButton(
+                        text = "[ Open Booster ]",
+                        focused = true,
+                        tag = "aptio_open_gb_m3",
+                        onClick = onOpenGameBoosterM3
+                    )
+                    if (gb.activeSnapshot != null) {
+                        AptioDialogButton(
+                            text = "[ Undo All ]",
+                            focused = false,
+                            tag = "aptio_gb_undo_all",
+                            onClick = onUndoAllBoosts
+                        )
+                    }
+                }
+            }
+        }
         AptioSubmenu.GENERAL_HELP -> {
             Text(
                 text = """
-                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9c
+                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9 Stable
 
                     - Tap top tabs (Main, Advanced, Boot, Security, Save & Exit) or use ◄ / ► keys to switch screens.
                     - Use ▲ / ▼ to move the blue selection bar across rows. Live descriptions update on the right pane.

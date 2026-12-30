@@ -247,8 +247,24 @@ fun AwardBiosRootShell(
                         onRefreshShizuku = viewModel::refreshShizukuStatus,
                         onRequestShizuku = viewModel::requestShizukuPermission,
                         onCopyText = viewModel::copyCommand,
-                        onUpdateTabs = viewModel::updateFileManagerTabs
+                        onUpdateTabs = viewModel::updateFileManagerTabs,
+                        onMarkEncryptionWarningSeen = viewModel::markEncryptionWarningSeen
                     )
+                    BiosScreen.GAME_BOOSTER -> {
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            if (!state.gameBooster.appsLoaded) viewModel.loadGameBoosterApps()
+                            viewModel.refreshGameBoosterTemp()
+                        }
+                        BiosGameBoosterScreen(
+                            state = state,
+                            onRefreshApps = viewModel::loadGameBoosterApps,
+                            onRefreshTemp = viewModel::refreshGameBoosterTemp,
+                            onSaveProfile = viewModel::saveGameProfile,
+                            onBoostAndLaunch = viewModel::boostAndLaunchGame,
+                            onUndoAllBoosts = { viewModel.undoAllBoosts() },
+                            onClearLogs = viewModel::clearBoostLogs
+                        )
+                    }
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,
                         onSelectPalette = viewModel::setBiosPaletteMode,

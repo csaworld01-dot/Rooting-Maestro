@@ -33,7 +33,11 @@ data class StoredSettings(
     val apiCapOverride: Int = 0,
     val storageMigratedV139b: Boolean = false,
     val setupDone: Boolean = false,
-    val userRole: UserRole = UserRole.EXPERIENCED
+    val userRole: UserRole = UserRole.EXPERIENCED,
+    val gameBoosterProfilesJson: String = "",
+    val gameBoosterActiveSnapshotJson: String = "",
+    val gameBoosterLogsJson: String = "",
+    val encryptionWarningSeen: Boolean = false
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -53,6 +57,10 @@ class MaestroPreferences(private val context: Context) {
         val STORAGE_MIGRATED_V139B = booleanPreferencesKey("storage_migrated_v139b")
         val SETUP_DONE = booleanPreferencesKey("setup_done")
         val USER_ROLE = stringPreferencesKey("user_role")
+        val GB_PROFILES = stringPreferencesKey("game_booster_profiles")
+        val GB_ACTIVE_SNAPSHOT = stringPreferencesKey("game_booster_active_snapshot")
+        val GB_LOGS = stringPreferencesKey("game_booster_logs")
+        val ENC_WARNING_SEEN = booleanPreferencesKey("encryption_warning_seen")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -70,7 +78,11 @@ class MaestroPreferences(private val context: Context) {
             apiCapOverride = prefs[Keys.API_CAP_OVERRIDE] ?: 0,
             storageMigratedV139b = prefs[Keys.STORAGE_MIGRATED_V139B] ?: false,
             setupDone = prefs[Keys.SETUP_DONE] ?: false,
-            userRole = UserRole.fromId(prefs[Keys.USER_ROLE])
+            userRole = UserRole.fromId(prefs[Keys.USER_ROLE]),
+            gameBoosterProfilesJson = prefs[Keys.GB_PROFILES] ?: "",
+            gameBoosterActiveSnapshotJson = prefs[Keys.GB_ACTIVE_SNAPSHOT] ?: "",
+            gameBoosterLogsJson = prefs[Keys.GB_LOGS] ?: "",
+            encryptionWarningSeen = prefs[Keys.ENC_WARNING_SEEN] ?: false
         )
     }
 
@@ -120,6 +132,22 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setUserRole(role: UserRole) {
         context.maestroDataStore.edit { it[Keys.USER_ROLE] = role.id }
+    }
+
+    suspend fun setGameBoosterProfilesJson(json: String) {
+        context.maestroDataStore.edit { it[Keys.GB_PROFILES] = json }
+    }
+
+    suspend fun setGameBoosterActiveSnapshotJson(json: String) {
+        context.maestroDataStore.edit { it[Keys.GB_ACTIVE_SNAPSHOT] = json }
+    }
+
+    suspend fun setGameBoosterLogsJson(json: String) {
+        context.maestroDataStore.edit { it[Keys.GB_LOGS] = json }
+    }
+
+    suspend fun setEncryptionWarningSeen(seen: Boolean) {
+        context.maestroDataStore.edit { it[Keys.ENC_WARNING_SEEN] = seen }
     }
 
     suspend fun toggleStepCompleted(stepId: String) {

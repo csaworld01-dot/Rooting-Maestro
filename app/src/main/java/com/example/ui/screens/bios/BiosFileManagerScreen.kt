@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.RootStatusLevel
 import com.example.data.repository.FileAccessBackend
 import com.example.data.repository.FileClipboard
+import com.example.data.repository.FileEncryptionEngine
 import com.example.data.repository.FileEntry
 import com.example.data.repository.FileManagerEngine
 import com.example.data.repository.FileManagerTabController
@@ -52,6 +53,8 @@ import com.example.data.repository.FileManagerTabsState
 import com.example.data.repository.MaestroStorage
 import com.example.ui.components.BiosDoubleDivider
 import com.example.ui.components.BiosFrameBox
+import com.example.ui.screens.material.FileDecryptDialog
+import com.example.ui.screens.material.FileEncryptDialog
 import com.example.ui.theme.AwardBiosColors
 import com.example.ui.theme.BiosTextStyles
 import com.example.ui.viewmodel.MaestroUiState
@@ -66,6 +69,7 @@ fun BiosFileManagerScreen(
     onRequestShizuku: () -> Unit,
     onCopyText: (String, String) -> Unit,
     onUpdateTabs: ((FileManagerTabsState) -> FileManagerTabsState) -> Unit = {},
+    onMarkEncryptionWarningSeen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -106,6 +110,9 @@ fun BiosFileManagerScreen(
     var editingEntry by remember { mutableStateOf<FileEntry?>(null) }
     var editingText by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var encryptedFilterOnly by remember { mutableStateOf(false) }
+    var encryptTarget by remember { mutableStateOf<FileEntry?>(null) }
+    var decryptTarget by remember { mutableStateOf<FileEntry?>(null) }
 
     val saveCurrentScroll: () -> Unit = {
         val currentOffset = listingScrollState.value
@@ -150,8 +157,41 @@ fun BiosFileManagerScreen(
         loading = false
     }
 
-    val visibleEntries = remember(entries, showHidden) {
-        entries.filter { showHidden || !it.isHidden }
+    val visibleEntries = remember(entries, showHidden, encryptedFilterOnly) {
+        entries.filter {
+            (showHidden || !it.isHidden) &&
+                (!encryptedFilterOnly || FileEncryptionEngine.isEncryptedFile(it.name))
+        }
+    }
+
+    encryptTarget?.let { target ->
+        FileEncryptDialog(
+            targets = listOf(target),
+            activeBackend = activeBackend,
+            suPath = suPath,
+            encryptionWarningSeen = state.encryptionWarningSeen,
+            onMarkWarningSeen = onMarkEncryptionWarningSeen,
+            onFinished = { msg, shouldRefresh ->
+                encryptTarget = null
+                statusMsg = msg
+                if (shouldRefresh) refreshTick++
+            },
+            onDismiss = { encryptTarget = null }
+        )
+    }
+
+    decryptTarget?.let { target ->
+        FileDecryptDialog(
+            entry = target,
+            activeBackend = activeBackend,
+            suPath = suPath,
+            onFinished = { msg, shouldRefresh ->
+                decryptTarget = null
+                statusMsg = msg
+                if (shouldRefresh) refreshTick++
+            },
+            onDismiss = { decryptTarget = null }
+        )
     }
 
     Column(
@@ -412,6 +452,12 @@ fun BiosFileManagerScreen(
                         label = if (showHidden) "[DOT:ON]" else "[DOT:OFF]",
                         highlight = showHidden,
                         onClick = { onUpdateTabs { FileManagerTabController.setShowHidden(it, activeTabId, !showHidden) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                    BiosActionBar(
+                        label = if (encryptedFilterOnly) "[ENC:ON]" else "[ENC:ALL]",
+                        highlight = encryptedFilterOnly,
+                        onClick = { encryptedFilterOnly = !encryptedFilterOnly },
                         modifier = Modifier.weight(1f)
                     )
                     BiosActionBar(
@@ -686,6 +732,17 @@ fun BiosFileManagerScreen(
                                     }
                                 },
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (!sel.isDirectory) {
+                            val isEnc = FileEncryptionEngine.isEncryptedFile(sel.name)
+                            BiosActionBar(
+                                label = if (isEnc) "[DECRYPT .MAESTRO-ENC]" else "[ENCRYPT -> .MAESTRO-ENC]",
+                                highlight = true,
+                                onClick = {
+                                    if (isEnc) decryptTarget = sel else encryptTarget = sel
+                                },
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Terminal
@@ -113,6 +114,7 @@ fun MaterialDashboardScreen(
     onClearTerminal: () -> Unit = {},
     onResetTerminal: () -> Unit = {},
     onOpenTechnicianSection: (TechnicianSection) -> Unit = {},
+    onOpenGameBooster: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var shellInput by rememberSaveable { mutableStateOf("") }
@@ -174,7 +176,7 @@ fun MaterialDashboardScreen(
                             border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = "SYSTEMLESS EDITION · v1.3.9c",
+                                text = "SYSTEMLESS EDITION · v1.3.9 Stable",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold
                                 ),
@@ -580,6 +582,73 @@ fun MaterialDashboardScreen(
                         }
                     }
                     item { toolkitCardItem() }
+                }
+            }
+
+            // Built-in Game Booster Quick Entry (v1.3.9 Stable)
+            item {
+                val activeBoost = state.gameBooster.activeSnapshot
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (activeBoost != null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        else MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        if (activeBoost != null) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onOpenGameBooster() }
+                        .testTag("home_game_booster_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SportsEsports,
+                                contentDescription = "Open Built-in Game Booster",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Built-in Game Booster",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (activeBoost != null) {
+                                    "ACTIVE: ${activeBoost.appLabel} (${activeBoost.profile.title}) • Auto-restore armed"
+                                } else {
+                                    "Per-game profiles, Thermal Guard (>45°C / >48°C) & auto-restore"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 

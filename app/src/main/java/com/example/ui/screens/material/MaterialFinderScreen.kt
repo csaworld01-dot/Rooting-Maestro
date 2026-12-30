@@ -114,6 +114,7 @@ fun MaterialFinderScreen(
     onRefreshShizuku: () -> Unit = {},
     onRequestShizuku: () -> Unit = {},
     onUpdateFileManagerTabs: ((com.example.data.repository.FileManagerTabsState) -> com.example.data.repository.FileManagerTabsState) -> Unit = {},
+    onMarkEncryptionWarningSeen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val match = state.exactMatch
@@ -749,7 +750,8 @@ fun MaterialFinderScreen(
                             onRefreshShizuku = onRefreshShizuku,
                             onRequestShizuku = onRequestShizuku,
                             onCopyText = onCopyCommand,
-                            onUpdateTabs = onUpdateFileManagerTabs
+                            onUpdateTabs = onUpdateFileManagerTabs,
+                            onMarkEncryptionWarningSeen = onMarkEncryptionWarningSeen
                         )
                     }
                 } else {

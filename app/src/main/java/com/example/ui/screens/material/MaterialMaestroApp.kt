@@ -95,9 +95,11 @@ fun MaterialMaestroApp(
 ) {
     // Allow hardware Back to pop out of Technician / Life Saver sub-screens, then return to Home tab
     BackHandler(
-        enabled = state.activeTechnicianSection != null || state.activeMaterialTab != MaterialTab.HOME
+        enabled = state.gameBoosterOpen || state.activeTechnicianSection != null || state.activeMaterialTab != MaterialTab.HOME
     ) {
-        if (state.activeMaterialTab == MaterialTab.HOME && state.activeTechnicianSection != null) {
+        if (state.activeMaterialTab == MaterialTab.HOME && state.gameBoosterOpen) {
+            viewModel.closeGameBooster()
+        } else if (state.activeMaterialTab == MaterialTab.HOME && state.activeTechnicianSection != null) {
             viewModel.selectTechnicianSection(null)
         } else if (state.activeMaterialTab == MaterialTab.FINDER && state.lifeSaverSection != LifeSaverSection.MENU) {
             viewModel.selectLifeSaverSection(LifeSaverSection.MENU)
@@ -120,9 +122,12 @@ fun MaterialMaestroApp(
                         titleContentColor = MaterialTheme.colorScheme.onBackground
                     ),
                     navigationIcon = {
-                        if (state.activeMaterialTab == MaterialTab.HOME && state.activeTechnicianSection != null) {
+                        if (state.activeMaterialTab == MaterialTab.HOME && (state.gameBoosterOpen || state.activeTechnicianSection != null)) {
                             IconButton(
-                                onClick = { viewModel.selectTechnicianSection(null) },
+                                onClick = {
+                                    if (state.gameBoosterOpen) viewModel.closeGameBooster()
+                                    else viewModel.selectTechnicianSection(null)
+                                },
                                 modifier = Modifier.testTag("technician_back_button")
                             ) {
                                 Icon(
@@ -135,7 +140,10 @@ fun MaterialMaestroApp(
                     title = {
                         Text(
                             text = when (state.activeMaterialTab) {
-                                MaterialTab.HOME -> state.activeTechnicianSection?.title ?: "Rooting Maestro"
+                                MaterialTab.HOME -> when {
+                                    state.gameBoosterOpen -> "Game Booster"
+                                    else -> state.activeTechnicianSection?.title ?: "Rooting Maestro"
+                                }
                                 MaterialTab.ROOT -> "Root Manager"
                                 MaterialTab.SUPERUSER -> "Superuser"
                                 MaterialTab.MODULES -> "Module Store"
@@ -246,7 +254,10 @@ fun MaterialMaestroApp(
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
-                                    if (spec.tab == MaterialTab.HOME) viewModel.selectTechnicianSection(null)
+                                    if (spec.tab == MaterialTab.HOME) {
+                                        viewModel.closeGameBooster()
+                                        viewModel.selectTechnicianSection(null)
+                                    }
                                     viewModel.selectMaterialTab(spec.tab)
                                 },
                                 icon = {
@@ -287,7 +298,10 @@ fun MaterialMaestroApp(
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = {
-                                        if (spec.tab == MaterialTab.HOME) viewModel.selectTechnicianSection(null)
+                                        if (spec.tab == MaterialTab.HOME) {
+                                            viewModel.closeGameBooster()
+                                            viewModel.selectTechnicianSection(null)
+                                        }
                                         viewModel.selectMaterialTab(spec.tab)
                                     },
                                     icon = {
@@ -328,7 +342,17 @@ fun MaterialMaestroApp(
                         label = "material_tab_crossfade"
                     ) { tab ->
                         when (tab) {
-                            MaterialTab.HOME -> when (state.activeTechnicianSection) {
+                            MaterialTab.HOME -> if (state.gameBoosterOpen) {
+                                MaterialGameBoosterScreen(
+                                    state = state,
+                                    onRefreshApps = viewModel::loadGameBoosterApps,
+                                    onRefreshTemp = viewModel::refreshGameBoosterTemp,
+                                    onSaveProfile = viewModel::saveGameProfile,
+                                    onBoostAndLaunch = viewModel::boostAndLaunchGame,
+                                    onUndoAllBoosts = { viewModel.undoAllBoosts() },
+                                    onClearLogs = viewModel::clearBoostLogs
+                                )
+                            } else when (state.activeTechnicianSection) {
                                 null -> MaterialDashboardScreen(
                                     state = state,
                                     onSelectDesignMode = viewModel::setDesignMode,
@@ -344,7 +368,8 @@ fun MaterialMaestroApp(
                                     onStopTerminalCommand = viewModel::stopTerminalCommand,
                                     onClearTerminal = viewModel::clearTerminal,
                                     onResetTerminal = viewModel::resetTerminalSession,
-                                    onOpenTechnicianSection = viewModel::selectTechnicianSection
+                                    onOpenTechnicianSection = viewModel::selectTechnicianSection,
+                                    onOpenGameBooster = viewModel::openGameBooster
                                 )
                                 TechnicianSection.TECHNICIAN_REPORT -> MaterialTechnicianReportScreen(
                                     state = state,
@@ -465,7 +490,8 @@ fun MaterialMaestroApp(
                                 onRevokeSuPolicy = viewModel::updateSuperuserPolicy,
                                 onRefreshShizuku = viewModel::refreshShizukuStatus,
                                 onRequestShizuku = viewModel::requestShizukuPermission,
-                                onUpdateFileManagerTabs = viewModel::updateFileManagerTabs
+                                onUpdateFileManagerTabs = viewModel::updateFileManagerTabs,
+                                onMarkEncryptionWarningSeen = viewModel::markEncryptionWarningSeen
                             )
                             MaterialTab.GUIDE -> MaterialGuideScreen(
                                 state = state,

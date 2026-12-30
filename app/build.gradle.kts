@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.rootingmaestro.xkmvqp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 13
-    versionName = "1.3.9c"
+    versionCode = 15
+    versionName = "1.3.9 Stable"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -68,6 +68,43 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+// Fail-fast release signing lock: blocks unsigned or debug-signed release APKs/AABs.
+tasks.register("verifyReleaseSigning") {
+  group = "verification"
+  description = "Fails release builds if keystore is missing, unsigned, or debug-signed."
+  doLast {
+    val releaseSigning = android.signingConfigs.findByName("release")
+      ?: throw GradleException("Release signingConfig 'release' is missing. Build aborted.")
+    val sf = releaseSigning.storeFile
+      ?: throw GradleException("Release keystore file is not configured. Set KEYSTORE_PATH secret.")
+    if (sf.name.equals("debug.keystore", ignoreCase = true) ||
+      releaseSigning.keyAlias.equals("androiddebugkey", ignoreCase = true)
+    ) {
+      throw GradleException("Release builds cannot be signed with debug.keystore / androiddebugkey.")
+    }
+    if (!sf.exists()) {
+      throw GradleException(
+        "Locked release keystore not found at '${sf.absolutePath}'. " +
+          "Provide KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Secrets."
+      )
+    }
+    val missingSecrets = listOfNotNull(
+      "STORE_PASSWORD".takeIf { releaseSigning.storePassword.isNullOrBlank() },
+      "KEY_ALIAS".takeIf { releaseSigning.keyAlias.isNullOrBlank() },
+      "KEY_PASSWORD".takeIf { releaseSigning.keyPassword.isNullOrBlank() }
+    )
+    if (missingSecrets.isNotEmpty()) {
+      throw GradleException("Missing release signing secrets: ${missingSecrets.joinToString(", ")}")
+    }
+  }
+}
+
+tasks.matching {
+  it.name == "assembleRelease" || it.name == "bundleRelease" || it.name == "packageRelease"
+}.configureEach {
+  dependsOn("verifyReleaseSigning")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files

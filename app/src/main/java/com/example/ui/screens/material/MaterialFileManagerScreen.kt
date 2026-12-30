@@ -37,15 +37,18 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.RootStatusLevel
 import com.example.data.repository.FileAccessBackend
 import com.example.data.repository.FileClipboard
+import com.example.data.repository.FileEncryptionEngine
 import com.example.data.repository.FileEntry
 import com.example.data.repository.FileManagerEngine
 import com.example.data.repository.FileManagerTabController
@@ -98,6 +102,7 @@ fun MaterialFileManagerSection(
     onRequestShizuku: () -> Unit,
     onCopyText: (String, String) -> Unit,
     onUpdateTabs: ((FileManagerTabsState) -> FileManagerTabsState) -> Unit = {},
+    onMarkEncryptionWarningSeen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -150,6 +155,12 @@ fun MaterialFileManagerSection(
     var editingLoading by remember { mutableStateOf(false) }
     var editingSaving by remember { mutableStateOf(false) }
     var editingError by remember { mutableStateOf<String?>(null) }
+    // v1.3.9 Stable: Encryption states inside existing File Manager
+    var encryptedFilterOnly by remember { mutableStateOf(false) }
+    var selectMode by remember { mutableStateOf(false) }
+    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var encryptTargets by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var decryptTarget by remember { mutableStateOf<FileEntry?>(null) }
 
     val saveCurrentScroll: () -> Unit = {
         val currentOffset = listingScrollState.value
@@ -198,10 +209,11 @@ fun MaterialFileManagerSection(
         pendingScrollRestoreTabId = null
     }
 
-    val visibleEntries = remember(entries, showHidden, searchQuery) {
+    val visibleEntries = remember(entries, showHidden, searchQuery, encryptedFilterOnly) {
         val q = searchQuery.trim().lowercase()
         entries.filter { item ->
             (showHidden || !item.isHidden) &&
+                (!encryptedFilterOnly || FileEncryptionEngine.isEncryptedFile(item.name)) &&
                 (q.isEmpty() || item.name.lowercase().contains(q))
         }
     }
@@ -225,6 +237,38 @@ fun MaterialFileManagerSection(
     }
 
     // --- Dialogs ---
+    if (encryptTargets.isNotEmpty()) {
+        FileEncryptDialog(
+            targets = encryptTargets,
+            activeBackend = activeBackend,
+            suPath = suPath,
+            encryptionWarningSeen = state.encryptionWarningSeen,
+            onMarkWarningSeen = onMarkEncryptionWarningSeen,
+            onFinished = { msg, shouldRefresh ->
+                encryptTargets = emptyList()
+                selectMode = false
+                selectedPaths = emptySet()
+                statusMsg = msg
+                if (shouldRefresh) refreshTick++
+            },
+            onDismiss = { encryptTargets = emptyList() }
+        )
+    }
+
+    decryptTarget?.let { target ->
+        FileDecryptDialog(
+            entry = target,
+            activeBackend = activeBackend,
+            suPath = suPath,
+            onFinished = { msg, shouldRefresh ->
+                decryptTarget = null
+                statusMsg = msg
+                if (shouldRefresh) refreshTick++
+            },
+            onDismiss = { decryptTarget = null }
+        )
+    }
+
     if (showCreateFolderDialog) {
         AlertDialog(
             onDismissRequest = { showCreateFolderDialog = false },
@@ -827,6 +871,51 @@ fun MaterialFileManagerSection(
                         .fillMaxWidth()
                         .testTag("fm_search_input")
                 )
+
+                // Encrypted Files filter + multi-select batch encrypt controls
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = encryptedFilterOnly,
+                        onClick = { encryptedFilterOnly = !encryptedFilterOnly },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Encrypted Files", style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("fm_filter_encrypted")
+                    )
+                    FilterChip(
+                        selected = selectMode,
+                        onClick = {
+                            selectMode = !selectMode
+                            if (!selectMode) selectedPaths = emptySet()
+                        },
+                        leadingIcon = { Icon(Icons.Filled.SelectAll, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(
+                                text = if (selectMode && selectedPaths.isNotEmpty()) "Selected (${selectedPaths.size})" else "Select Files",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        modifier = Modifier.testTag("fm_toggle_multiselect")
+                    )
+                    if (selectMode && selectedPaths.isNotEmpty()) {
+                        val chosenFiles = entries.filter { it.fullPath in selectedPaths && !it.isDirectory && !FileEncryptionEngine.isEncryptedFile(it.name) }
+                        if (chosenFiles.isNotEmpty()) {
+                            Button(
+                                onClick = { encryptTargets = chosenFiles },
+                                modifier = Modifier.testTag("fm_batch_encrypt_button")
+                            ) {
+                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Encrypt (${chosenFiles.size})")
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -989,9 +1078,21 @@ fun MaterialFileManagerSection(
                             FileEntryRow(
                                 entry = item,
                                 canChmod = activeBackend != FileAccessBackend.LOCAL,
+                                selectMode = selectMode,
+                                isSelected = item.fullPath in selectedPaths,
+                                onToggleSelect = {
+                                    if (!item.isDirectory) {
+                                        selectedPaths = if (item.fullPath in selectedPaths) selectedPaths - item.fullPath else selectedPaths + item.fullPath
+                                    }
+                                },
                                 onOpen = {
+                                    if (selectMode && !item.isDirectory) {
+                                        selectedPaths = if (item.fullPath in selectedPaths) selectedPaths - item.fullPath else selectedPaths + item.fullPath
+                                        return@FileEntryRow
+                                    }
                                     when {
                                         item.isDirectory -> navigateActiveTab(item.fullPath)
+                                        FileEncryptionEngine.isEncryptedFile(item.name) -> decryptTarget = item
                                         item.isSymlink -> {
                                             scope.launch {
                                                 if (FileManagerEngine.isDirectoryPath(item.fullPath, activeBackend, suPath)) {
@@ -1011,6 +1112,8 @@ fun MaterialFileManagerSection(
                                         }
                                     }
                                 },
+                                onEncrypt = { encryptTargets = listOf(item) },
+                                onDecrypt = { decryptTarget = item },
                                 onEdit = { openTextEditor(item) },
                                 onRename = {
                                     renameInput = item.name
@@ -1045,7 +1148,12 @@ fun MaterialFileManagerSection(
 private fun FileEntryRow(
     entry: FileEntry,
     canChmod: Boolean,
+    selectMode: Boolean,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
     onOpen: () -> Unit,
+    onEncrypt: () -> Unit,
+    onDecrypt: () -> Unit,
     onEdit: () -> Unit,
     onRename: () -> Unit,
     onCopy: () -> Unit,
@@ -1056,21 +1164,24 @@ private fun FileEntryRow(
     onDelete: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val isEncrypted = FileEncryptionEngine.isEncryptedFile(entry.name)
     val icon = when {
         entry.isDirectory -> Icons.Filled.Folder
+        isEncrypted -> Icons.Filled.Lock
         entry.isSymlink -> Icons.Filled.Link
         FileManagerEngine.isTextPreviewable(entry.name, entry.sizeBytes) -> Icons.Filled.Description
         else -> Icons.AutoMirrored.Filled.InsertDriveFile
     }
     val iconTint = when {
         entry.isDirectory -> MaterialTheme.colorScheme.primary
+        isEncrypted -> Color(0xFFF59E0B)
         entry.isSymlink -> Color(0xFF38BDF8)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Surface(
         onClick = onOpen,
-        color = Color.Transparent,
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else Color.Transparent,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -1080,9 +1191,15 @@ private fun FileEntryRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (selectMode && !entry.isDirectory) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onToggleSelect() }
+                )
+            }
             Icon(
                 imageVector = icon,
-                contentDescription = if (entry.isDirectory) "Folder" else "File",
+                contentDescription = if (entry.isDirectory) "Folder" else if (isEncrypted) "Encrypted file" else "File",
                 tint = iconTint,
                 modifier = Modifier.size(22.dp)
             )
@@ -1127,7 +1244,20 @@ private fun FileEntryRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false }
                 ) {
-                    if (!entry.isDirectory && FileManagerEngine.isTextPreviewable(entry.name, entry.sizeBytes)) {
+                    if (!entry.isDirectory && isEncrypted) {
+                        DropdownMenuItem(
+                            text = { Text("Decrypt") },
+                            leadingIcon = { Icon(Icons.Filled.LockOpen, contentDescription = null) },
+                            onClick = { menuOpen = false; onDecrypt() }
+                        )
+                    } else if (!entry.isDirectory) {
+                        DropdownMenuItem(
+                            text = { Text("Encrypt") },
+                            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                            onClick = { menuOpen = false; onEncrypt() }
+                        )
+                    }
+                    if (!entry.isDirectory && !isEncrypted && FileManagerEngine.isTextPreviewable(entry.name, entry.sizeBytes)) {
                         DropdownMenuItem(
                             text = { Text("View / Edit") },
                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
