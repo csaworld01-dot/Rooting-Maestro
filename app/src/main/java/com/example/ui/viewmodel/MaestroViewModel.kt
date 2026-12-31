@@ -54,6 +54,10 @@ import com.example.data.model.RootEngine
 import com.example.data.model.RootStatusLevel
 import com.example.data.model.RootWebLookupResult
 import com.example.data.model.SafetyNotice
+import com.example.data.model.RemoteControlUiState
+import com.example.data.model.RemoteOperationScope
+import com.example.data.model.SecretLabState
+import com.example.data.model.SecretLabToolId
 import com.example.data.model.ShellHistoryEntry
 import com.example.data.model.StoreModuleItem
 import com.example.data.model.SuPolicyDecision
@@ -95,6 +99,8 @@ import com.example.data.repository.TerminalLine
 import com.example.data.repository.TerminalLineKind
 import com.example.data.repository.TerminalSessionEngine
 import com.example.data.repository.GameBoosterEngine
+import com.example.data.repository.RemoteDeviceManager
+import com.example.data.repository.SecretLabManager
 import com.example.data.repository.SurviveUninstallBackupEngine
 import com.example.data.repository.TerminalSessionState
 import com.example.data.repository.WebLookupService
@@ -208,7 +214,10 @@ data class MaestroUiState(
     val gameBoosterOpen: Boolean = false,
     val encryptionWarningSeen: Boolean = false,
     // Survive Uninstall Backup System state
-    val backupState: BackupUiState = BackupUiState()
+    val backupState: BackupUiState = BackupUiState(),
+    // v1.4a: 10 Secret Lab diagnostic features & Remote Control state
+    val secretLab: SecretLabState = SecretLabState(),
+    val remoteControl: RemoteControlUiState = RemoteControlUiState()
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -257,6 +266,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private val rootShellManager = RootShellManager(application.applicationContext)
     private val maestroSuEngine = MaestroSuEngine(application.applicationContext)
     private val shizukuShellManager = ShizukuShellManager(application.applicationContext)
+    private val secretLabManager = SecretLabManager(application.applicationContext, viewModelScope)
+    private val remoteDeviceManager = RemoteDeviceManager(application.applicationContext, viewModelScope)
 
     private val initialReport = deviceInfoProvider.inspectDevice()
     private val initialMatch = ExactFileMatcher.match(initialReport, RootEngine.MAGISK)
@@ -287,6 +298,16 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     init {
         shizukuShellManager.registerListeners {
             refreshShizukuStatus()
+        }
+        viewModelScope.launch {
+            secretLabManager.state.collect { lab ->
+                _uiState.update { it.copy(secretLab = lab) }
+            }
+        }
+        viewModelScope.launch {
+            remoteDeviceManager.state.collect { remote ->
+                _uiState.update { it.copy(remoteControl = remote) }
+            }
         }
         viewModelScope.launch {
             val info = maestroSuEngine.inspectBundledAssets()
@@ -1736,6 +1757,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         gameBoostMonitorJob?.cancel()
         autoBackupJob?.cancel()
         shizukuShellManager.unregisterListeners()
+        secretLabManager.cancelAll()
+        remoteDeviceManager.cancelAll()
     }
 
     fun runShellCommand(command: String) {
@@ -3190,7 +3213,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val bundle = BackupBundle(
             manifest = BackupManifest(
                 formatVersion = SurviveUninstallBackupEngine.BACKUP_FORMAT_VERSION,
-                appVersion = "1.3.9.3",
+                appVersion = "1.4a",
                 scope = scope,
                 createdAtMs = System.currentTimeMillis(),
                 isAutoBackup = isAutoBackup
@@ -3207,4 +3230,44 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         )
         bundle to moduleFiles
     }
+
+    // --- v1.4a: 10 Secret Lab Diagnostic Tools ---
+    fun selectSecretLabTool(tool: SecretLabToolId) = secretLabManager.selectTool(tool)
+    fun runLabStorageAnalyzer() = secretLabManager.runStorageAnalyzer()
+    fun runLabAppCompatMatrix(includeSystem: Boolean = false) = secretLabManager.runAppCompatibilityMatrix(includeSystem)
+    fun captureLabBatterySampleOnce() = secretLabManager.captureBatterySampleOnce()
+    fun toggleLabBatteryRecording() = secretLabManager.toggleBatteryRecording()
+    fun stopLabBatteryRecording() = secretLabManager.stopBatteryRecording()
+    fun captureLabThermalSampleOnce() = secretLabManager.captureThermalSampleOnce()
+    fun toggleLabThermalRecording() = secretLabManager.toggleThermalRecording()
+    fun stopLabThermalRecording() = secretLabManager.stopThermalRecording()
+    fun recaptureLabPermissionBaseline() = secretLabManager.recapturePermissionBaseline()
+    fun checkLabPermissionChanges() = secretLabManager.checkPermissionChanges()
+    fun runLabProcessObserver() = secretLabManager.runProcessObserver()
+    fun runLabNetworkDiagnostics(includeExternalProbes: Boolean = false) = secretLabManager.runNetworkLab(includeExternalProbes)
+    fun runLabDisplayInspector() = secretLabManager.runDisplayInspector()
+    fun verifyLabBackupArchive(uri: Uri, fileName: String) = secretLabManager.verifyBackupArchive(uri, fileName)
+    fun inspectLabModulePackage(uri: Uri, fileName: String) = secretLabManager.inspectModulePackage(uri, fileName)
+
+    // --- v1.4a: Remote Control (ADB & Secure Remote AES-256-GCM) ---
+    fun refreshRemoteEnvironment() = remoteDeviceManager.refreshEnvironment()
+    fun selectRemoteDevice(deviceId: String?) = remoteDeviceManager.selectDevice(deviceId)
+    fun startSecureRemoteHost() = remoteDeviceManager.startSecureHost()
+    fun stopSecureRemoteHost() = remoteDeviceManager.stopSecureHost()
+    fun regenerateRemotePairingCode() = remoteDeviceManager.regeneratePairingCode()
+    fun pairWirelessAdb(host: String, port: Int, pairingCode: String) =
+        remoteDeviceManager.pairAndConnectWirelessAdb(host, port, pairingCode)
+    fun connectWirelessAdb(host: String, port: Int) =
+        remoteDeviceManager.connectWirelessAdb(host, port)
+    fun connectSecureRemotePeer(host: String, port: Int, pairingCode: String, expectedFingerprint: String? = null) =
+        remoteDeviceManager.connectSecureRemotePeer(host, port, pairingCode, expectedFingerprint)
+    fun runRemoteOperation(
+        deviceId: String,
+        op: RemoteOperationScope,
+        confirmedByUser: Boolean = false,
+        filePathOrName: String? = null
+    ) = remoteDeviceManager.runDeviceOperation(deviceId, op, confirmedByUser, filePathOrName)
+    fun dismissPendingRemoteOp() = remoteDeviceManager.dismissPendingSensitiveOp()
+    fun disconnectRemoteDevice(deviceId: String) = remoteDeviceManager.disconnectDevice(deviceId)
+    fun revokeRemoteDevice(deviceId: String) = remoteDeviceManager.revokeDevice(deviceId)
 }

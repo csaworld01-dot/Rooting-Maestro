@@ -42,6 +42,8 @@ internal fun AptioSubmenuContent(
     onImportBackup: () -> Unit,
     onRequestToggleSafeguard: (Boolean) -> Unit = {},
     onSetMakeEasier: (Boolean) -> Unit = {},
+    labV14Callbacks: com.example.ui.screens.material.SecretLabV14Callbacks? = null,
+    remoteCallbacks: com.example.ui.screens.material.RemoteControlCallbacks? = null,
     onBack: () -> Unit
 ) {
     Row(
@@ -475,10 +477,133 @@ internal fun AptioSubmenuContent(
                 }
             }
         }
+        AptioSubmenu.SECRET_LAB_V14 -> {
+            val lab = state.secretLab
+            val cb = labV14Callbacks
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                AptioText(
+                    text = "v1.4a DIAGNOSTIC SUITE (READ-ONLY)",
+                    size = 15.sp,
+                    color = AptioColors.RoyalBlue
+                )
+                com.example.data.model.SecretLabToolId.entries.forEach { tool ->
+                    val active = lab.selectedTool == tool
+                    AptioDialogButton(
+                        text = "${if (active) ">" else " "} ${tool.shortTitle}",
+                        focused = active,
+                        tag = "aptio_lab_${tool.name.lowercase()}",
+                        onClick = { cb?.onSelectTool?.invoke(tool) }
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                when (lab.selectedTool) {
+                    com.example.data.model.SecretLabToolId.STORAGE_ANALYZER -> {
+                        AptioDialogButton("[ Run Storage Scan ]", true, "aptio_lab_run_storage") { cb?.onRunStorage?.invoke() }
+                        lab.storageReport?.let { r ->
+                            AptioText("Free: ${r.base.availableBytes / (1024 * 1024)} MB / ${r.base.totalBytes / (1024 * 1024)} MB", size = 14.sp, color = AptioColors.PureBlack)
+                        }
+                    }
+                    com.example.data.model.SecretLabToolId.APP_COMPAT_MATRIX -> {
+                        AptioDialogButton("[ Scan App Compat ]", true, "aptio_lab_run_compat") { cb?.onRunAppCompat?.invoke(false) }
+                        lab.appCompatReport?.let { r ->
+                            AptioText("OK:${r.okCount} WARN:${r.warningCount} BAD:${r.incompatibleCount}", size = 14.sp, color = AptioColors.PureBlack)
+                        }
+                    }
+                    com.example.data.model.SecretLabToolId.BATTERY_HISTORY -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AptioDialogButton("[ Sample ]", true, "aptio_lab_bat_once") { cb?.onCaptureBatteryOnce?.invoke() }
+                            AptioDialogButton(if (lab.batteryHistory.recording) "[ Stop ]" else "[ Log ]", false, "aptio_lab_bat_log") { cb?.onToggleBatteryRec?.invoke() }
+                        }
+                        AptioText("Samples: ${lab.batteryHistory.samples.size} Temp:${lab.batteryHistory.minTempC ?: "--"}-${lab.batteryHistory.maxTempC ?: "--"}C", size = 14.sp, color = AptioColors.PureBlack)
+                    }
+                    com.example.data.model.SecretLabToolId.THERMAL_HISTORY -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AptioDialogButton("[ Sample ]", true, "aptio_lab_th_once") { cb?.onCaptureThermalOnce?.invoke() }
+                            AptioDialogButton(if (lab.thermalHistory.recording) "[ Stop ]" else "[ Rec ]", false, "aptio_lab_th_log") { cb?.onToggleThermalRec?.invoke() }
+                        }
+                        AptioText("Samples: ${lab.thermalHistory.samples.size} Peak:${lab.thermalHistory.peakRecordedC ?: "--"}C Events:${lab.thermalHistory.throttleEvents.size}", size = 14.sp, color = AptioColors.PureBlack)
+                    }
+                    com.example.data.model.SecretLabToolId.PERMISSION_MONITOR -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AptioDialogButton("[ Base ]", true, "aptio_lab_perm_base") { cb?.onRecapturePermBaseline?.invoke() }
+                            AptioDialogButton("[ Diff ]", false, "aptio_lab_perm_diff") { cb?.onCheckPermChanges?.invoke() }
+                        }
+                        val r = lab.permissionReport
+                        AptioText("Apps:${r.trackedAppCount} Changes:${r.changes.size}", size = 14.sp, color = AptioColors.PureBlack)
+                    }
+                    com.example.data.model.SecretLabToolId.PROCESS_OBSERVER -> {
+                        AptioDialogButton("[ Observe Processes ]", true, "aptio_lab_run_proc") { cb?.onRunProcessObserver?.invoke() }
+                        lab.processReport?.let { r -> AptioText("Count:${r.processes.size} Protected:${r.processes.count { it.isProtectedSystem }}", size = 14.sp, color = AptioColors.PureBlack) }
+                    }
+                    com.example.data.model.SecretLabToolId.NETWORK_LAB -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AptioDialogButton("[ Local ]", true, "aptio_lab_net_local") { cb?.onRunNetworkLab?.invoke(false) }
+                            AptioDialogButton("[ Probe ]", false, "aptio_lab_net_probe") { cb?.onRunNetworkLab?.invoke(true) }
+                        }
+                        lab.networkReport?.let { r -> AptioText("${r.base.connectionSummary} UP:${r.upInterfaceCount}", size = 14.sp, color = AptioColors.PureBlack) }
+                    }
+                    com.example.data.model.SecretLabToolId.DISPLAY_INSPECTOR -> {
+                        AptioDialogButton("[ Inspect Display ]", true, "aptio_lab_run_disp") { cb?.onRunDisplayInspector?.invoke() }
+                        lab.displayReport?.let { r -> AptioText("${r.base.widthPx}x${r.base.heightPx} ${r.maxRefreshRateHz}Hz", size = 14.sp, color = AptioColors.PureBlack) }
+                    }
+                    com.example.data.model.SecretLabToolId.BACKUP_VERIFIER -> {
+                        AptioDialogButton("[ Pick Backup ZIP ]", true, "aptio_lab_pick_bak") { cb?.onPickBackupToVerify?.invoke() }
+                        lab.backupVerifyReport?.let { r -> AptioText("${r.verdict.label}: ${r.fileName} (${r.missingEntries.size + r.malformedEntries.size} issues)", size = 14.sp, color = AptioColors.PureBlack) }
+                    }
+                    com.example.data.model.SecretLabToolId.MODULE_INSPECTOR -> {
+                        AptioDialogButton("[ Pick Module ZIP ]", true, "aptio_lab_pick_mod") { cb?.onPickModuleToInspect?.invoke() }
+                        lab.moduleInspectReport?.let { r -> AptioText("${r.fileName} ${r.overallRisk.label} (${r.scriptFindings.size} findings)", size = 14.sp, color = AptioColors.PureBlack) }
+                    }
+                }
+            }
+        }
+        AptioSubmenu.REMOTE_CONTROL -> {
+            val r = state.remoteControl
+            val cb = remoteCallbacks
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                AptioText("LOCAL FP: ${r.localFingerprintShort}", size = 14.sp, color = AptioColors.RoyalBlue)
+                AptioText("ADB: ${if (r.adbBinaryAvailable) "FOUND" else "MISSING"} | USB: ${r.usbDevicesDetected.size} | SHELL: OFF", size = 13.sp, color = AptioColors.PureBlack)
+                r.statusMessage?.let { AptioText(it, size = 13.sp, color = AptioColors.DarkGrey) }
+                r.errorMessage?.let { AptioText("ERR: $it", size = 13.sp, color = AptioColors.RoyalBlue) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AptioDialogButton("[ Probe ADB ]", true, "aptio_remote_probe") { cb?.onRefreshEnv?.invoke() }
+                    if (r.secureListenerActive) {
+                        AptioDialogButton("[ Stop Host ]", false, "aptio_remote_stop") { cb?.onStopSecureHost?.invoke() }
+                    } else {
+                        AptioDialogButton("[ Start Host ]", false, "aptio_remote_start") { cb?.onStartSecureHost?.invoke() }
+                    }
+                }
+                if (r.secureListenerActive) {
+                    AptioText("PORT ${r.secureListenerPort} | CODE: ${r.pairingOffer?.code ?: "------"}", size = 14.sp, color = AptioColors.RoyalBlue)
+                    AptioDialogButton("[ New Code ]", false, "aptio_remote_regen") { cb?.onRegenerateCode?.invoke() }
+                }
+                r.pendingSensitiveOp?.let { pending ->
+                    AptioText("CONFIRM: ${pending.summary}", size = 13.sp, color = AptioColors.RoyalBlue)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AptioDialogButton("[ Allow Once ]", true, "aptio_remote_allow") {
+                            cb?.onRunOperation?.invoke(pending.deviceId, pending.scope, true, pending.filePathOrName)
+                        }
+                        AptioDialogButton("[ Cancel ]", false, "aptio_remote_cancel") { cb?.onDismissPendingOp?.invoke() }
+                    }
+                }
+                AptioText("Paired Devices (${r.trustedDevices.size}):", size = 14.sp, color = AptioColors.RoyalBlue)
+                r.trustedDevices.forEach { dev ->
+                    val snap = r.snapshots[dev.deviceId]
+                    AptioText("${dev.model} [${snap?.status?.label ?: "DISC"}]", size = 13.sp, color = AptioColors.PureBlack)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AptioDialogButton("[ Info ]", false, "aptio_rem_info_${dev.deviceId}") {
+                            cb?.onRunOperation?.invoke(dev.deviceId, com.example.data.model.RemoteOperationScope.DEVICE_INFO, false, null)
+                        }
+                        AptioDialogButton("[ Disc ]", false, "aptio_rem_disc_${dev.deviceId}") { cb?.onDisconnectDevice?.invoke(dev.deviceId) }
+                        AptioDialogButton("[ Revoke ]", false, "aptio_rem_rev_${dev.deviceId}") { cb?.onRevokeDevice?.invoke(dev.deviceId) }
+                    }
+                }
+            }
+        }
         AptioSubmenu.GENERAL_HELP -> {
             AptioText(
                 text = """
-                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9.3
+                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.4a
 
                     - Tap top tabs (Main, Advanced, Boot, Security, Save & Exit) or use < / > keys to switch screens.
                     - Use ^ / v to move the blue selection bar across rows. Live descriptions update on the right pane.

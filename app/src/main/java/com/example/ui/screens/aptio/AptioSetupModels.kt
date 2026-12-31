@@ -36,6 +36,8 @@ enum class AptioSubmenu(val title: String) {
     GAME_BOOSTER("Built-in Game Booster"),
     BACKUP_RESTORE("Survive-Uninstall Backup"),
     SAFEGUARD_SETTINGS("Settings > Safeguard"),
+    SECRET_LAB_V14("Secret Lab Diagnostics (10)"),
+    REMOTE_CONTROL("Remote Control (ADB/TLS)"),
     GENERAL_HELP("Aptio General Help (F1)")
 }
 
@@ -72,6 +74,8 @@ enum class AptioRowAction {
     OPEN_GAME_BOOSTER,
     OPEN_BACKUP_RESTORE,
     OPEN_SAFEGUARD_SETTINGS,
+    OPEN_SECRET_LAB_V14,
+    OPEN_REMOTE_CONTROL,
     TOGGLE_ROOT_SAFEGUARD,
     TOGGLE_MAKE_EASIER,
     OPEN_BOOT_IMAGE_PICKER,
@@ -117,7 +121,7 @@ object AptioMenuBuilder {
         val r = state.rootAccess
         return when (tab) {
             AptioTab.MAIN -> listOf(
-                AptioHeaderPair("BIOS Version", "1.3.9.3"),
+                AptioHeaderPair("BIOS Version", "1.4a"),
                 AptioHeaderPair("Build Patch", d?.securityPatch?.ifBlank { "Unavailable" } ?: "Unavailable"),
                 AptioHeaderPair("Processor", d?.let { "${it.hardware.ifBlank { it.model }} (${it.primaryAbi})" } ?: "Unavailable"),
                 AptioHeaderPair("Total Memory", d?.let { "${it.totalRamMb} MB" } ?: "Unavailable"),
@@ -275,6 +279,22 @@ object AptioMenuBuilder {
                 isSubmenu = true,
                 helpText = "Open Built-in Game Booster (not a module): Thermal Guard (>45°C / >48°C), per-game profiles, auto-restore on exit.",
                 action = AptioRowAction.OPEN_GAME_BOOSTER
+            ),
+            AptioMenuItem(
+                id = "adv_secret_lab_v14",
+                label = "Secret Lab Diagnostics",
+                valueText = "[10 Tools]",
+                isSubmenu = true,
+                helpText = "Run the 10 read-only v1.4a diagnostic utilities: Storage, App Compat, Battery/Thermal History, Permissions, Processes, Network, Display, Backup & Module Inspectors.",
+                action = AptioRowAction.OPEN_SECRET_LAB_V14
+            ),
+            AptioMenuItem(
+                id = "adv_remote_control",
+                label = "Remote Control [ADB/TLS]",
+                valueText = if (state.remoteControl.secureListenerActive) "[HOSTING]" else "[${state.remoteControl.trustedDevices.size} Dev]",
+                isSubmenu = true,
+                helpText = "Manage authorized USB/Wireless ADB and AES-256-GCM encrypted peer sessions with pairing code, fingerprint pinning, allowlist & audit log.",
+                action = AptioRowAction.OPEN_REMOTE_CONTROL
             )
         )
 

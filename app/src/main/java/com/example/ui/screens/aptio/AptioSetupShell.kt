@@ -50,6 +50,8 @@ fun AptioSetupShell(
     onPickImageFile: () -> Unit,
     onPickModuleZip: () -> Unit,
     onPickBackupZip: () -> Unit = {},
+    onPickBackupToVerify: () -> Unit = {},
+    onPickModuleToInspect: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeTab by rememberSaveable { mutableStateOf(AptioTab.MAIN) }
@@ -171,6 +173,11 @@ fun AptioSetupShell(
             }
             AptioRowAction.OPEN_BACKUP_RESTORE -> activeSubmenu = AptioSubmenu.BACKUP_RESTORE
             AptioRowAction.OPEN_SAFEGUARD_SETTINGS -> activeSubmenu = AptioSubmenu.SAFEGUARD_SETTINGS
+            AptioRowAction.OPEN_SECRET_LAB_V14 -> activeSubmenu = AptioSubmenu.SECRET_LAB_V14
+            AptioRowAction.OPEN_REMOTE_CONTROL -> {
+                viewModel.refreshRemoteEnvironment()
+                activeSubmenu = AptioSubmenu.REMOTE_CONTROL
+            }
             AptioRowAction.TOGGLE_ROOT_SAFEGUARD -> {
                 if (state.gameBooster.rootModeSafeguardEnabled) {
                     dialogFocusYes = false
@@ -329,6 +336,35 @@ fun AptioSetupShell(
                 viewModel.setMakeSafeguardEasier(enabled)
                 statusNotice = "Make it easier set to [${if (enabled) "ON" else "OFF"}]."
             },
+            labV14Callbacks = com.example.ui.screens.material.SecretLabV14Callbacks(
+                onSelectTool = viewModel::selectSecretLabTool,
+                onRunStorage = viewModel::runLabStorageAnalyzer,
+                onRunAppCompat = viewModel::runLabAppCompatMatrix,
+                onCaptureBatteryOnce = viewModel::captureLabBatterySampleOnce,
+                onToggleBatteryRec = viewModel::toggleLabBatteryRecording,
+                onCaptureThermalOnce = viewModel::captureLabThermalSampleOnce,
+                onToggleThermalRec = viewModel::toggleLabThermalRecording,
+                onRecapturePermBaseline = viewModel::recaptureLabPermissionBaseline,
+                onCheckPermChanges = viewModel::checkLabPermissionChanges,
+                onRunProcessObserver = viewModel::runLabProcessObserver,
+                onRunNetworkLab = viewModel::runLabNetworkDiagnostics,
+                onRunDisplayInspector = viewModel::runLabDisplayInspector,
+                onPickBackupToVerify = onPickBackupToVerify,
+                onPickModuleToInspect = onPickModuleToInspect
+            ),
+            remoteCallbacks = com.example.ui.screens.material.RemoteControlCallbacks(
+                onRefreshEnv = viewModel::refreshRemoteEnvironment,
+                onStartSecureHost = viewModel::startSecureRemoteHost,
+                onStopSecureHost = viewModel::stopSecureRemoteHost,
+                onRegenerateCode = viewModel::regenerateRemotePairingCode,
+                onPairWirelessAdb = viewModel::pairWirelessAdb,
+                onConnectWirelessAdb = viewModel::connectWirelessAdb,
+                onConnectSecurePeer = viewModel::connectSecureRemotePeer,
+                onRunOperation = viewModel::runRemoteOperation,
+                onDismissPendingOp = viewModel::dismissPendingRemoteOp,
+                onDisconnectDevice = viewModel::disconnectRemoteDevice,
+                onRevokeDevice = viewModel::revokeRemoteDevice
+            ),
             onSubmenuBack = { activeSubmenu = null }
         )
 
@@ -387,6 +423,8 @@ private data class AptioShellCallbacks(
     val onImportBackup: () -> Unit,
     val onRequestToggleSafeguard: (Boolean) -> Unit,
     val onSetMakeEasier: (Boolean) -> Unit,
+    val labV14Callbacks: com.example.ui.screens.material.SecretLabV14Callbacks,
+    val remoteCallbacks: com.example.ui.screens.material.RemoteControlCallbacks,
     val onSubmenuBack: () -> Unit
 )
 
@@ -433,6 +471,8 @@ private fun AptioSplitBody(
                         onImportBackup = callbacks.onImportBackup,
                         onRequestToggleSafeguard = callbacks.onRequestToggleSafeguard,
                         onSetMakeEasier = callbacks.onSetMakeEasier,
+                        labV14Callbacks = callbacks.labV14Callbacks,
+                        remoteCallbacks = callbacks.remoteCallbacks,
                         onBack = callbacks.onSubmenuBack
                     )
                 } else {

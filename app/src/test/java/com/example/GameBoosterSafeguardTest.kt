@@ -26,11 +26,11 @@ class GameBoosterSafeguardTest {
     }
 
     @Test
-    fun versionMetadata_updatedTo1393() {
-        assertEquals("1.3.9.3", BackupManifest().appVersion)
+    fun versionMetadata_updatedTo14a() {
+        assertEquals("1.4a", BackupManifest().appVersion)
         val mainPairs = AptioMenuBuilder.headerPairs(MaestroUiState(), AptioTab.MAIN)
         val biosVersion = mainPairs.firstOrNull { it.label == "BIOS Version" }?.value
-        assertEquals("1.3.9.3", biosVersion)
+        assertEquals("1.4a", biosVersion)
     }
 
     @Test

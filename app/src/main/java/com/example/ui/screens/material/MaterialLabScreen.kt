@@ -69,6 +69,7 @@ fun MaterialLabScreen(
     onUnlockDevFlag: () -> Unit,
     onLockDevFlag: () -> Unit,
     onCopyText: (String, String) -> Unit,
+    labV14Callbacks: SecretLabV14Callbacks,
     modifier: Modifier = Modifier
 ) {
     var easterTaps by remember { mutableIntStateOf(0) }
@@ -196,7 +197,7 @@ fun MaterialLabScreen(
                                 modifier = Modifier.testTag("lab_secret_badge")
                             ) {
                                 Text(
-                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.3.9.3-LAB",
+                                    text = if (state.devFlagUnlocked) "DEV=1" else "v1.4a-LAB",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.Bold
@@ -209,9 +210,9 @@ fun MaterialLabScreen(
                         }
                         Text(
                             text = when {
-                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 11 experimental test features are unlocked below."
-                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.3.9.3-LAB to unlock."
-                                else -> "All experimental test utilities are locked behind MAESTRO_DEV. Tap the v1.3.9.3-LAB badge 7 times to unlock."
+                                state.devFlagUnlocked -> "MAESTRO_DEV=1 active — all 11 experimental test features plus 10 v1.4a diagnostic tools are unlocked below."
+                                easterTaps in 1..6 -> "MAESTRO_DEV=0 (LOCKED) — ${7 - easterTaps} more tap(s) on v1.4a-LAB to unlock the 11 experimental vault tools."
+                                else -> "10 v1.4a diagnostic tools are active below. Legacy experimental vault stays locked behind MAESTRO_DEV (tap v1.4a-LAB 7 times)."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -234,6 +235,14 @@ fun MaterialLabScreen(
                         }
                     }
                 }
+            }
+
+            // v1.4a: 10 real read-only diagnostic utilities (always accessible in Lab)
+            item {
+                MaterialSecretLabV14Section(
+                    lab = state.secretLab,
+                    callbacks = labV14Callbacks
+                )
             }
 
             // Always-unlocked harmless pranks zone

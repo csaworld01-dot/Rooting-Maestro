@@ -188,6 +188,13 @@ fun BiosMainMenuScreen(
             },
             helpText = "Settings -> Safeguard -> Game Booster -> Root Mode -> Safeguard, plus Totally Unrelated -> Make it easier shortcut.",
             testTag = "bios_menu_safeguard_settings"
+        ),
+        BiosMenuEntry(
+            index = 17,
+            title = "Remote Control [ADB/TLS]",
+            rightTag = if (state.remoteControl.secureListenerActive) "HOSTING" else "${state.remoteControl.trustedDevices.size} DEV",
+            helpText = "Authorized USB/Wireless ADB and AES-256-GCM encrypted peer control with pairing code, pinning, allowlist & audit log.",
+            testTag = "bios_menu_remote_control"
         )
     )
 
@@ -213,6 +220,7 @@ fun BiosMainMenuScreen(
             14 -> onNavigate(BiosScreen.GAME_BOOSTER)
             15 -> onNavigate(BiosScreen.BACKUP_SYSTEM)
             16 -> onNavigate(BiosScreen.SAFEGUARD_SETTINGS)
+            17 -> onNavigate(BiosScreen.REMOTE_CONTROL)
         }
     }
 
@@ -428,7 +436,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.9.3",
+            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.4a",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)

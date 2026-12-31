@@ -51,7 +51,9 @@ fun AwardBiosRootShell(
     snackbarHostState: SnackbarHostState,
     onPickImageFile: () -> Unit,
     onPickModuleZip: () -> Unit,
-    onPickBackupZip: () -> Unit = {}
+    onPickBackupZip: () -> Unit = {},
+    onPickBackupToVerify: () -> Unit = {},
+    onPickModuleToInspect: () -> Unit = {}
 ) {
     val canGoBack = state.activeBiosScreen != BiosScreen.MAIN_MENU || state.showBiosHelpDialog
     BackHandler(enabled = canGoBack) {
@@ -283,7 +285,39 @@ fun AwardBiosRootShell(
                         onRunBench = viewModel::runCpuHashBench,
                         onUnlockDevFlag = viewModel::unlockDevFlag,
                         onLockDevFlag = viewModel::lockDevFlag,
-                        onCopyText = viewModel::copyCommand
+                        onCopyText = viewModel::copyCommand,
+                        labV14Callbacks = com.example.ui.screens.material.SecretLabV14Callbacks(
+                            onSelectTool = viewModel::selectSecretLabTool,
+                            onRunStorage = viewModel::runLabStorageAnalyzer,
+                            onRunAppCompat = viewModel::runLabAppCompatMatrix,
+                            onCaptureBatteryOnce = viewModel::captureLabBatterySampleOnce,
+                            onToggleBatteryRec = viewModel::toggleLabBatteryRecording,
+                            onCaptureThermalOnce = viewModel::captureLabThermalSampleOnce,
+                            onToggleThermalRec = viewModel::toggleLabThermalRecording,
+                            onRecapturePermBaseline = viewModel::recaptureLabPermissionBaseline,
+                            onCheckPermChanges = viewModel::checkLabPermissionChanges,
+                            onRunProcessObserver = viewModel::runLabProcessObserver,
+                            onRunNetworkLab = viewModel::runLabNetworkDiagnostics,
+                            onRunDisplayInspector = viewModel::runLabDisplayInspector,
+                            onPickBackupToVerify = onPickBackupToVerify,
+                            onPickModuleToInspect = onPickModuleToInspect
+                        )
+                    )
+                    BiosScreen.REMOTE_CONTROL -> BiosRemoteControlScreen(
+                        remote = state.remoteControl,
+                        callbacks = com.example.ui.screens.material.RemoteControlCallbacks(
+                            onRefreshEnv = viewModel::refreshRemoteEnvironment,
+                            onStartSecureHost = viewModel::startSecureRemoteHost,
+                            onStopSecureHost = viewModel::stopSecureRemoteHost,
+                            onRegenerateCode = viewModel::regenerateRemotePairingCode,
+                            onPairWirelessAdb = viewModel::pairWirelessAdb,
+                            onConnectWirelessAdb = viewModel::connectWirelessAdb,
+                            onConnectSecurePeer = viewModel::connectSecureRemotePeer,
+                            onRunOperation = viewModel::runRemoteOperation,
+                            onDismissPendingOp = viewModel::dismissPendingRemoteOp,
+                            onDisconnectDevice = viewModel::disconnectRemoteDevice,
+                            onRevokeDevice = viewModel::revokeRemoteDevice
+                        )
                     )
                     BiosScreen.DEVICE_INFO -> BiosDeviceInfoScreen(
                         state = state,

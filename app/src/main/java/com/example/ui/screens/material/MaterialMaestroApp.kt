@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
@@ -92,7 +93,9 @@ fun MaterialMaestroApp(
     snackbarHostState: SnackbarHostState,
     onPickImageFile: () -> Unit,
     onPickModuleZip: () -> Unit,
-    onPickBackupZip: () -> Unit = {}
+    onPickBackupZip: () -> Unit = {},
+    onPickBackupToVerify: () -> Unit = {},
+    onPickModuleToInspect: () -> Unit = {}
 ) {
     // Allow hardware Back to pop out of Technician / Life Saver sub-screens, then return to Home tab
     BackHandler(
@@ -169,6 +172,7 @@ fun MaterialMaestroApp(
                                 }
                                 MaterialTab.GUIDE -> "Systemless Guide"
                                 MaterialTab.LAB -> "Unnecessary Features"
+                                MaterialTab.REMOTE -> "Remote Control"
                                 MaterialTab.HELP -> "Safety & Settings"
                             },
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -185,6 +189,18 @@ fun MaterialMaestroApp(
                                 imageVector = Icons.Outlined.Store,
                                 contentDescription = "Open Module Store",
                                 tint = if (state.activeMaterialTab == MaterialTab.MODULES)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.selectMaterialTab(MaterialTab.REMOTE) },
+                            modifier = Modifier.testTag("topbar_open_remote")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Devices,
+                                contentDescription = "Open Remote Control",
+                                tint = if (state.activeMaterialTab == MaterialTab.REMOTE)
                                     MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -519,7 +535,39 @@ fun MaterialMaestroApp(
                                 onRunCpuBench = viewModel::runCpuHashBench,
                                 onUnlockDevFlag = viewModel::unlockDevFlag,
                                 onLockDevFlag = viewModel::lockDevFlag,
-                                onCopyText = viewModel::copyCommand
+                                onCopyText = viewModel::copyCommand,
+                                labV14Callbacks = SecretLabV14Callbacks(
+                                    onSelectTool = viewModel::selectSecretLabTool,
+                                    onRunStorage = viewModel::runLabStorageAnalyzer,
+                                    onRunAppCompat = viewModel::runLabAppCompatMatrix,
+                                    onCaptureBatteryOnce = viewModel::captureLabBatterySampleOnce,
+                                    onToggleBatteryRec = viewModel::toggleLabBatteryRecording,
+                                    onCaptureThermalOnce = viewModel::captureLabThermalSampleOnce,
+                                    onToggleThermalRec = viewModel::toggleLabThermalRecording,
+                                    onRecapturePermBaseline = viewModel::recaptureLabPermissionBaseline,
+                                    onCheckPermChanges = viewModel::checkLabPermissionChanges,
+                                    onRunProcessObserver = viewModel::runLabProcessObserver,
+                                    onRunNetworkLab = viewModel::runLabNetworkDiagnostics,
+                                    onRunDisplayInspector = viewModel::runLabDisplayInspector,
+                                    onPickBackupToVerify = onPickBackupToVerify,
+                                    onPickModuleToInspect = onPickModuleToInspect
+                                )
+                            )
+                            MaterialTab.REMOTE -> MaterialRemoteControlScreen(
+                                remote = state.remoteControl,
+                                callbacks = RemoteControlCallbacks(
+                                    onRefreshEnv = viewModel::refreshRemoteEnvironment,
+                                    onStartSecureHost = viewModel::startSecureRemoteHost,
+                                    onStopSecureHost = viewModel::stopSecureRemoteHost,
+                                    onRegenerateCode = viewModel::regenerateRemotePairingCode,
+                                    onPairWirelessAdb = viewModel::pairWirelessAdb,
+                                    onConnectWirelessAdb = viewModel::connectWirelessAdb,
+                                    onConnectSecurePeer = viewModel::connectSecureRemotePeer,
+                                    onRunOperation = viewModel::runRemoteOperation,
+                                    onDismissPendingOp = viewModel::dismissPendingRemoteOp,
+                                    onDisconnectDevice = viewModel::disconnectRemoteDevice,
+                                    onRevokeDevice = viewModel::revokeRemoteDevice
+                                )
                             )
                             MaterialTab.HELP -> MaterialHelpScreen(
                                 state = state,

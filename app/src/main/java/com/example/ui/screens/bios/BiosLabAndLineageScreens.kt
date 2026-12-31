@@ -223,6 +223,7 @@ fun BiosUnnecessaryLabScreen(
     onUnlockDevFlag: () -> Unit,
     onLockDevFlag: () -> Unit,
     onCopyText: (String, String) -> Unit = { _, _ -> },
+    labV14Callbacks: com.example.ui.screens.material.SecretLabV14Callbacks? = null,
     modifier: Modifier = Modifier
 ) {
     val tapCount = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -240,13 +241,19 @@ fun BiosUnnecessaryLabScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "UNNECESSARY FEATURES [LAB v1.3.9.3]",
+            title = "UNNECESSARY FEATURES [LAB v1.4a]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (labV14Callbacks != null) {
+                    BiosSecretLabV14Section(
+                        lab = state.secretLab,
+                        callbacks = labV14Callbacks
+                    )
+                }
                 // Always-unlocked harmless pranks zone
                 Text(
                     text = "PRANKS ZONE [UNLOCKED • 100% HARMLESS]",

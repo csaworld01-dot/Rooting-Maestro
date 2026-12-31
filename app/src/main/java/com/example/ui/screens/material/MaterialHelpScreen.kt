@@ -356,13 +356,33 @@ fun MaterialHelpScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Rooting Maestro v1.3.9.3 (Build ${com.example.BuildConfig.VERSION_CODE})",
+                            text = "Rooting Maestro v1.4a (Build ${com.example.BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
-                            text = "v1.3.9.3 — What's New",
+                            text = "v1.4a — 2027 Development Update (Pre-release)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "• Added 10 read-only Secret Lab diagnostic tools: Storage Analyzer, App Compatibility Matrix, Battery & Thermal History recorders, Permission Change Monitor, Process Observer, Network Diagnostics Lab, Display Capability Inspector, Backup Integrity Verifier, and static Module Package Inspector.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Added built-in Remote Control supporting authorized USB/Wireless ADB and AES-256-GCM encrypted peer sessions with pairing code, fingerprint pinning, strict operation allowlist, explicit sensitive-op confirmation, disconnect/revoke, and audit log.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Available consistently across Material 3, Award BIOS, and AMI Aptio Setup Utility.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "v1.3.9.3",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )

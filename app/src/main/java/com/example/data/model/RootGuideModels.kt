@@ -402,6 +402,7 @@ enum class MaterialTab(val label: String) {
     FINDER("Finder"),
     GUIDE("Guide"),
     LAB("Lab"),
+    REMOTE("Remote"),
     HELP("Help")
 }
 
@@ -437,7 +438,8 @@ enum class BiosScreen {
     PARTITION_MAP,
     SAFETY,
     TROUBLESHOOT,
-    UNNECESSARY_LAB
+    UNNECESSARY_LAB,
+    REMOTE_CONTROL
 }
 
 // --- Real Root Manager & Local Module ZIP Inspector ---
