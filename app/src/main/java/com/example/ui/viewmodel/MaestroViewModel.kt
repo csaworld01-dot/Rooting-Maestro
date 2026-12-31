@@ -331,7 +331,18 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             logs = if (stored.gameBoosterLogsJson.isNotBlank()) {
                                 GameBoosterEngine.decodeLogs(stored.gameBoosterLogsJson)
                             } else state.gameBooster.logs,
-                            activeSnapshot = state.gameBooster.activeSnapshot ?: GameBoosterEngine.decodeSnapshot(stored.gameBoosterActiveSnapshotJson)
+                            activeSnapshot = state.gameBooster.activeSnapshot ?: GameBoosterEngine.decodeSnapshot(stored.gameBoosterActiveSnapshotJson),
+                            settings = com.example.data.model.GameBoosterSettings(
+                                hudEnabled = stored.gbHudEnabled,
+                                dndEnabled = stored.gbDndEnabled,
+                                displayLockEnabled = stored.gbDisplayLockEnabled,
+                                freezeBackgroundApps = stored.gbFreezeBgApps,
+                                aotCompileGame = stored.gbAotCompileGame
+                            ),
+                            tier = GameBoosterEngine.detectTier(
+                                isRooted = state.rootAccess.status == RootStatusLevel.GRANTED,
+                                shizukuReady = state.shizukuState.isReady
+                            )
                         )
                     ).also {
                         AndroidApiCompatEngine.setRuntimeCapOverride(stored.apiCapOverride)
@@ -2250,11 +2261,13 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { preferences.setEncryptionWarningSeen(true) }
     }
 
-    // --- v1.3.9 Stable: Built-in Game Booster ---
+    // --- v1.3.9.2: Built-in 3-Tier Game Booster (No-Root + Shizuku + Root) ---
     fun openGameBooster() {
         _uiState.update { it.copy(gameBoosterOpen = true, activeTechnicianSection = null) }
         if (!_uiState.value.gameBooster.appsLoaded) {
             loadGameBoosterApps()
+        } else {
+            refreshGameBoosterEnvironment()
         }
         refreshGameBoosterTemp()
     }
@@ -2276,6 +2289,142 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     )
                 )
             }
+            refreshGameBoosterEnvironment()
+        }
+    }
+
+    fun refreshGameBoosterEnvironment() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val state = _uiState.value
+            val tier = GameBoosterEngine.detectTier(
+                isRooted = state.rootAccess.status == RootStatusLevel.GRANTED,
+                shizukuReady = state.shizukuState.isReady
+            )
+            val perms = GameBoosterEngine.checkPermissions(ctx)
+            val shizukuInstalled = GameBoosterEngine.isShizukuInstalled(ctx)
+            val stats = GameBoosterEngine.readDeviceQuickStats(ctx)
+            val bgApps = GameBoosterEngine.loadBackgroundAppSuggestions(
+                context = ctx,
+                targetPkg = state.gameBooster.activeSnapshot?.packageName,
+                existingApps = state.gameBooster.apps
+            )
+            _uiState.update {
+                it.copy(
+                    gameBooster = it.gameBooster.copy(
+                        tier = tier,
+                        permissions = perms,
+                        shizukuInstalled = shizukuInstalled,
+                        quickStats = stats,
+                        backgroundApps = bgApps,
+                        hudActive = com.example.data.repository.GameHudOverlayController.active
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateGameBoosterSettings(settings: com.example.data.model.GameBoosterSettings) {
+        _uiState.update { it.copy(gameBooster = it.gameBooster.copy(settings = settings)) }
+        viewModelScope.launch {
+            preferences.setGameBoosterSettings(
+                hudEnabled = settings.hudEnabled,
+                dndEnabled = settings.dndEnabled,
+                displayLockEnabled = settings.displayLockEnabled,
+                freezeBackgroundApps = settings.freezeBackgroundApps,
+                aotCompileGame = settings.aotCompileGame
+            )
+        }
+    }
+
+    fun clearGameBoosterCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val freedBytes = GameBoosterEngine.clearMaestroCache(ctx)
+            val stats = GameBoosterEngine.readDeviceQuickStats(ctx)
+            val freedLabel = when {
+                freedBytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", freedBytes / (1024.0 * 1024.0))
+                freedBytes >= 1024L -> "${freedBytes / 1024L} KB"
+                else -> "$freedBytes B"
+            }
+            val msg = if (freedBytes > 0L) {
+                "Cleared $freedLabel from Rooting Maestro's own cache."
+            } else {
+                "Rooting Maestro's cache is already clean."
+            }
+            _uiState.update {
+                it.copy(
+                    gameBooster = it.gameBooster.copy(
+                        quickStats = stats,
+                        statusBanner = msg
+                    )
+                )
+            }
+            _events.emit(MaestroUiEvent.ShowMessage(msg))
+        }
+    }
+
+    fun stopGameBoosterHud() {
+        com.example.data.repository.GameHudOverlayController.stop(getApplication())
+        _uiState.update { it.copy(gameBooster = it.gameBooster.copy(hudActive = false)) }
+    }
+
+    fun openAppInfoSettings(packageName: String) {
+        runCatching {
+            val ctx = getApplication<Application>()
+            val intent = android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:$packageName")
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(intent)
+        }.onFailure {
+            viewModelScope.launch { _events.emit(MaestroUiEvent.ShowMessage("Unable to open App Info for $packageName.")) }
+        }
+    }
+
+    fun openShizukuPlayStore() {
+        val ctx = getApplication<Application>()
+        val openedMarket = runCatching {
+            val market = android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(GameBoosterEngine.SHIZUKU_MARKET_URI)
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(market)
+        }.isSuccess
+        if (!openedMarket) {
+            runCatching {
+                val web = android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(GameBoosterEngine.SHIZUKU_HTTPS_URI)
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(web)
+            }.onFailure {
+                viewModelScope.launch { _events.emit(MaestroUiEvent.ShowMessage("Could not open Play Store for Shizuku.")) }
+            }
+        }
+    }
+
+    fun openGameBoosterPermissionSettings(kind: String) {
+        val ctx = getApplication<Application>()
+        val pkgUri = android.net.Uri.parse("package:${ctx.packageName}")
+        val intent = when (kind) {
+            "overlay" -> android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri)
+            "dnd" -> android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            "write_settings" -> android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, pkgUri)
+            "usage_stats" -> android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            else -> return
+        }.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(intent) }.onFailure {
+            viewModelScope.launch {
+                _events.emit(MaestroUiEvent.ShowMessage("Open Android Settings to grant this permission manually."))
+            }
+        }
+    }
+
+    fun launchGameOnly(app: InstalledBoostApp) {
+        launchTargetApp(app.packageName)
+        viewModelScope.launch {
+            _events.emit(MaestroUiEvent.ShowMessage("Launching ${app.appLabel}..."))
         }
     }
 
@@ -2316,68 +2465,90 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
         val shizukuReady = state.shizukuState.isReady
+        val tier = GameBoosterEngine.detectTier(isRooted, shizukuReady)
         val suPath = state.rootAccess.suPathFound ?: "su"
         val config = state.gameBooster.profiles[app.packageName]
             ?: GameProfileConfig(app.packageName, app.appLabel, GameBoostProfile.BALANCED)
+        val settings = state.gameBooster.settings
 
-        val backendLabel = when {
-            isRooted -> state.rootAccess.providerName.ifBlank { "SU" }
-            shizukuReady -> "Shizuku"
-            else -> "No-Priv"
+        val backendLabel = when (tier) {
+            com.example.data.model.GameBoosterTier.ROOT -> state.rootAccess.providerName.ifBlank { "SU" }
+            com.example.data.model.GameBoosterTier.SHIZUKU -> "Shizuku"
+            com.example.data.model.GameBoosterTier.NO_ROOT -> "No-Root"
         }
 
         viewModelScope.launch {
-            if (!isRooted && !shizukuReady) {
-                _uiState.update {
-                    it.copy(
-                        gameBooster = it.gameBooster.copy(
-                            statusBanner = GameBoosterEngine.SHIZUKU_ROOT_BANNER
-                        )
-                    )
-                }
-                _events.emit(MaestroUiEvent.ShowMessage("Root or Shizuku required to apply boosts. Launching ${app.appLabel}..."))
-                launchTargetApp(app.packageName)
-                return@launch
+            val ctx = getApplication<Application>()
+            val statusStart = when (tier) {
+                com.example.data.model.GameBoosterTier.NO_ROOT -> "Applying No-Root session optimizations for ${app.appLabel}..."
+                com.example.data.model.GameBoosterTier.SHIZUKU -> "Applying Shizuku boost for ${app.appLabel}..."
+                com.example.data.model.GameBoosterTier.ROOT -> "Applying ${config.profile.title} boost for ${app.appLabel}..."
             }
-
             _uiState.update {
-                it.copy(gameBooster = it.gameBooster.copy(busy = true, statusBanner = "Applying ${config.profile.title} boost for ${app.appLabel}..."))
+                it.copy(gameBooster = it.gameBooster.copy(busy = true, tier = tier, statusBanner = statusStart))
             }
 
             // If another game was previously boosted, restore it cleanly first
             state.gameBooster.activeSnapshot?.let { prev ->
+                com.example.data.repository.GameHudOverlayController.stop(ctx)
                 val restoreLogs = GameBoosterEngine.restoreBoost(
                     snapshot = prev,
                     reason = "Switched game",
                     isRooted = isRooted,
                     shizukuReady = shizukuReady,
                     execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
-                    execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) }
+                    execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) },
+                    context = ctx
                 )
                 appendBoostLogs(restoreLogs)
             }
 
             val result = GameBoosterEngine.applyBoost(
-                context = getApplication(),
+                context = ctx,
                 config = config,
                 isRooted = isRooted,
                 shizukuReady = shizukuReady,
                 backendLabel = backendLabel,
+                settings = settings,
                 execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
                 execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) }
             )
+
+            // Hold low-latency Wi-Fi lock during Shizuku gaming sessions
+            if (tier == com.example.data.model.GameBoosterTier.SHIZUKU) {
+                com.example.data.repository.GameHudOverlayController.acquireWifiLock(ctx)
+            }
+
+            // Show optional read-only HUD overlay when enabled and permitted
+            var hudShown = false
+            if (settings.hudEnabled) {
+                hudShown = com.example.data.repository.GameHudOverlayController.show(
+                    context = ctx,
+                    tierShortLabel = tier.shortLabel,
+                    onClosedByUser = {
+                        _uiState.update { s -> s.copy(gameBooster = s.gameBooster.copy(hudActive = false)) }
+                    }
+                )
+                if (!hudShown) {
+                    _events.emit(MaestroUiEvent.ShowMessage("Grant Display Over Other Apps permission to show the Live HUD."))
+                }
+            }
 
             // Persist restore snapshot immediately so crash/reboot recovery always restores original values
             preferences.setGameBoosterActiveSnapshotJson(GameBoosterEngine.encodeSnapshot(result.snapshot))
             appendBoostLogs(result.logEntries)
 
-            val temp = withContext(Dispatchers.IO) { GameBoosterEngine.readCurrentTempC(getApplication()) }
+            val temp = withContext(Dispatchers.IO) { GameBoosterEngine.readCurrentTempC(ctx) }
+            val stats = withContext(Dispatchers.IO) { GameBoosterEngine.readDeviceQuickStats(ctx) }
             _uiState.update {
                 it.copy(
                     gameBooster = it.gameBooster.copy(
                         activeSnapshot = result.snapshot,
+                        tier = tier,
                         currentTempC = temp,
                         thermalDecision = GameBoosterEngine.evaluateThermalGuard(temp),
+                        quickStats = stats,
+                        hudActive = hudShown,
                         busy = false,
                         statusBanner = result.summary
                     )
@@ -2385,7 +2556,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             }
 
             launchTargetApp(app.packageName)
-            startGameBoostMonitor(result.snapshot, GameBoosterEngine.effectiveMethods(config.profile, config.customMethods, isRooted))
+            startGameBoostMonitor(
+                snapshot = result.snapshot,
+                requestedMethods = if (tier == com.example.data.model.GameBoosterTier.NO_ROOT) emptySet()
+                else GameBoosterEngine.effectiveMethods(config.profile, config.customMethods, isRooted)
+            )
         }
     }
 
@@ -2490,15 +2665,24 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 // 2. Game process detection -> post-launch PID tweaks & safe auto-restore on exit
-                val running = GameBoosterEngine.isGameProcessRunning(
-                    packageName = snapshot.packageName,
-                    isRooted = isRooted,
-                    shizukuReady = shizukuReady,
-                    suPath = suPath,
-                    execRoot = execRoot,
-                    execShizuku = execShizuku
-                )
-                if (running) {
+                val running: Boolean = if (isRooted || shizukuReady) {
+                    GameBoosterEngine.isGameProcessRunning(
+                        packageName = snapshot.packageName,
+                        isRooted = isRooted,
+                        shizukuReady = shizukuReady,
+                        suPath = suPath,
+                        execRoot = execRoot,
+                        execShizuku = execShizuku
+                    )
+                } else {
+                    // No-Root mode: use UsageStatsManager if granted, otherwise keep session alive safely.
+                    val fg = GameBoosterEngine.isForegroundPackageViaUsageStats(getApplication(), snapshot.packageName)
+                    fg ?: true
+                }
+                val hasUsageCheck = !isRooted && !shizukuReady &&
+                    GameBoosterEngine.hasUsageStatsPermission(getApplication())
+
+                if (running && (isRooted || shizukuReady || hasUsageCheck)) {
                     seenRunning = true
                     missedAfterRunning = 0
                     if (!postLaunchApplied && isRooted && requestedMethods.isNotEmpty()) {
@@ -2517,7 +2701,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             }
                         }
                     }
-                } else if (seenRunning) {
+                } else if (seenRunning && (isRooted || shizukuReady || hasUsageCheck)) {
                     missedAfterRunning++
                     if (missedAfterRunning >= 2) {
                         undoAllBoosts(reason = "Game closed")
@@ -2525,10 +2709,15 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     }
                 } else if (!warnedNoPid && elapsedChecks >= 4) {
                     warnedNoPid = true
+                    val hint = if (!isRooted && !shizukuReady && !hasUsageCheck) {
+                        "No-Root session active for ${currentActive.appLabel}. Grant Usage Access for auto-exit restore, or tap Undo All Boosts when done."
+                    } else {
+                        "Boost active for ${currentActive.appLabel}. Process ID hidden on this device — tap Undo Boost when done."
+                    }
                     _uiState.update {
                         it.copy(
                             gameBooster = it.gameBooster.copy(
-                                statusBanner = "Boost active for ${currentActive.appLabel}. Process ID hidden on this device — tap Undo Boost when done."
+                                statusBanner = hint
                             )
                         )
                     }
@@ -2546,23 +2735,29 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val isRooted = _uiState.value.rootAccess.status == RootStatusLevel.GRANTED
         val shizukuReady = _uiState.value.shizukuState.isReady
         val suPath = _uiState.value.rootAccess.suPathFound ?: "su"
+        val ctx = getApplication<Application>()
+        com.example.data.repository.GameHudOverlayController.stop(ctx)
         viewModelScope.launch {
-            _uiState.update { it.copy(gameBooster = it.gameBooster.copy(busy = true)) }
+            _uiState.update { it.copy(gameBooster = it.gameBooster.copy(busy = true, hudActive = false)) }
             val logs = GameBoosterEngine.restoreBoost(
                 snapshot = snap,
                 reason = reason,
                 isRooted = isRooted,
                 shizukuReady = shizukuReady,
                 execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
-                execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) }
+                execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) },
+                context = ctx
             )
             appendBoostLogs(logs)
             preferences.setGameBoosterActiveSnapshotJson("")
             val banner = bannerOverride ?: "Restored all original values for ${snap.appLabel} ($reason)."
+            val stats = withContext(Dispatchers.IO) { GameBoosterEngine.readDeviceQuickStats(ctx) }
             _uiState.update {
                 it.copy(
                     gameBooster = it.gameBooster.copy(
                         activeSnapshot = null,
+                        hudActive = false,
+                        quickStats = stats,
                         busy = false,
                         statusBanner = banner
                     )
@@ -2574,6 +2769,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
 
     private fun recoverLeftoverGameBoost(snapshot: BoostRestoreSnapshot) {
         viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            com.example.data.repository.GameHudOverlayController.stop(ctx)
             val isRooted = _uiState.value.rootAccess.status == RootStatusLevel.GRANTED
             val shizukuReady = _uiState.value.shizukuState.isReady
             val suPath = _uiState.value.rootAccess.suPathFound ?: "su"
@@ -2583,7 +2780,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 isRooted = isRooted,
                 shizukuReady = shizukuReady,
                 execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
-                execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) }
+                execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) },
+                context = ctx
             )
             appendBoostLogs(logs)
             preferences.setGameBoosterActiveSnapshotJson("")
@@ -2591,6 +2789,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     gameBooster = it.gameBooster.copy(
                         activeSnapshot = null,
+                        hudActive = false,
                         statusBanner = "Auto-restored leftover boost for ${snapshot.appLabel} after restart."
                     )
                 )
@@ -2953,7 +3152,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val bundle = BackupBundle(
             manifest = BackupManifest(
                 formatVersion = SurviveUninstallBackupEngine.BACKUP_FORMAT_VERSION,
-                appVersion = "1.3.9.1",
+                appVersion = "1.3.9.2",
                 scope = scope,
                 createdAtMs = System.currentTimeMillis(),
                 isAutoBackup = isAutoBackup

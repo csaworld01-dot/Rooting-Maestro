@@ -245,7 +245,7 @@ internal fun AptioFooterBar(
         contentAlignment = Alignment.Center
     ) {
         AptioText(
-            text = "Version 1.3.9.1 - Rooting Maestro BIOS Mode",
+            text = "Version 1.3.9.2 - Rooting Maestro BIOS Mode",
             size = if (isLandscape) 15.sp else 14.sp,
             lineHeight = if (isLandscape) 16.sp else 15.sp,
             color = AptioColors.PureWhite,

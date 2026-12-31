@@ -350,8 +350,15 @@ fun MaterialMaestroApp(
                                     onRefreshTemp = viewModel::refreshGameBoosterTemp,
                                     onSaveProfile = viewModel::saveGameProfile,
                                     onBoostAndLaunch = viewModel::boostAndLaunchGame,
+                                    onLaunchOnly = viewModel::launchGameOnly,
                                     onUndoAllBoosts = { viewModel.undoAllBoosts() },
-                                    onClearLogs = viewModel::clearBoostLogs
+                                    onClearLogs = viewModel::clearBoostLogs,
+                                    onUpdateSettings = viewModel::updateGameBoosterSettings,
+                                    onRequestPermission = viewModel::openGameBoosterPermissionSettings,
+                                    onInstallShizuku = viewModel::openShizukuPlayStore,
+                                    onClearCache = viewModel::clearGameBoosterCache,
+                                    onOpenAppInfo = viewModel::openAppInfoSettings,
+                                    onStopHud = viewModel::stopGameBoosterHud
                                 )
                             } else when (state.activeTechnicianSection) {
                                 null -> MaterialDashboardScreen(

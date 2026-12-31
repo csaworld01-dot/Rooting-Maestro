@@ -41,7 +41,7 @@ data class TerminalSessionState(
         fun initialBanner(): List<TerminalLine> = listOf(
             TerminalLine(
                 id = 1L,
-                text = "Rooting Maestro Interactive Terminal v1.3.9.1",
+                text = "Rooting Maestro Interactive Terminal v1.3.9.2",
                 kind = TerminalLineKind.SYSTEM
             ),
             TerminalLine(

@@ -1,16 +1,30 @@
 package com.example.data.repository
 
+import android.app.ActivityManager
+import android.app.AppOpsManager
+import android.app.NotificationManager
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.os.Build
-import android.view.Display
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
+import android.os.Build
+import android.os.Environment
+import android.os.Process
+import android.os.StatFs
+import android.provider.Settings
+import android.view.Display
+import com.example.data.model.BackgroundAppInfo
 import com.example.data.model.BoostLogEntry
 import com.example.data.model.BoostRestoreSnapshot
+import com.example.data.model.DeviceQuickStats
 import com.example.data.model.GameBoostMethod
 import com.example.data.model.GameBoostProfile
+import com.example.data.model.GameBoosterPermissionStatus
+import com.example.data.model.GameBoosterSettings
+import com.example.data.model.GameBoosterTier
 import com.example.data.model.GameProfileConfig
 import com.example.data.model.InstalledBoostApp
 import com.example.data.model.ThermalGuardDecision
@@ -18,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /**
  * Built-in real Game Booster engine (NOT a Magisk/KernelSU/APatch module).
@@ -29,7 +44,217 @@ object GameBoosterEngine {
     const val THERMAL_THROTTLE_C = 45.0f
     const val THERMAL_CUTOFF_C = 48.0f
     const val MAX_LOG_ENTRIES = 150
+    const val NO_ROOT_BADGE = "No-Root Mode - Basic Optimizations Only"
     const val SHIZUKU_ROOT_BANNER = "Root for FULL Booster - CPU/GPU/Thermal require Root"
+    const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+    const val SHIZUKU_MARKET_URI = "market://details?id=$SHIZUKU_PACKAGE"
+    const val SHIZUKU_HTTPS_URI = "https://play.google.com/store/apps/details?id=$SHIZUKU_PACKAGE"
+    private const val SESSION_TIMEOUT_MS = 600_000 // 10 minutes while gaming
+
+    fun detectTier(isRooted: Boolean, shizukuReady: Boolean): GameBoosterTier = when {
+        isRooted -> GameBoosterTier.ROOT
+        shizukuReady -> GameBoosterTier.SHIZUKU
+        else -> GameBoosterTier.NO_ROOT
+    }
+
+    fun isShizukuInstalled(context: Context): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.packageManager.getPackageInfo(
+                SHIZUKU_PACKAGE,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
+        }
+        true
+    }.getOrDefault(false)
+
+    fun checkPermissions(context: Context): GameBoosterPermissionStatus {
+        val canOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+        val dndGranted = runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm?.isNotificationPolicyAccessGranted == true
+        }.getOrDefault(false)
+        val canWriteSettings = runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
+        val usageGranted = hasUsageStatsPermission(context)
+        return GameBoosterPermissionStatus(
+            canDrawOverlays = canOverlay,
+            dndAccessGranted = dndGranted,
+            canWriteSettings = canWriteSettings,
+            usageAccessGranted = usageGranted
+        )
+    }
+
+    fun hasUsageStatsPermission(context: Context): Boolean = runCatching {
+        val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName
+            )
+        }
+        mode == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+
+    fun readDeviceQuickStats(context: Context): DeviceQuickStats {
+        var availRam = 0L
+        var totalRam = 0L
+        runCatching {
+            val am = context.getSystemService(ActivityManager::class.java)
+            val mi = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(mi)
+            availRam = (mi.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+            totalRam = (mi.totalMem / (1024L * 1024L)).coerceAtLeast(0L)
+        }
+        var freeStorage = 0L
+        var totalStorage = 0L
+        runCatching {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            freeStorage = (stat.availableBytes / (1024L * 1024L)).coerceAtLeast(0L)
+            totalStorage = (stat.totalBytes / (1024L * 1024L)).coerceAtLeast(0L)
+        }
+        val cacheBytes = dirSizeBytes(context.cacheDir) +
+            (context.externalCacheDir?.let(::dirSizeBytes) ?: 0L)
+        return DeviceQuickStats(
+            availRamMb = availRam,
+            totalRamMb = totalRam,
+            freeStorageMb = freeStorage,
+            totalStorageMb = totalStorage,
+            maestroCacheBytes = cacheBytes
+        )
+    }
+
+    private fun dirSizeBytes(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        return runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length().coerceAtLeast(0L) }
+        }.getOrDefault(0L)
+    }
+
+    fun clearMaestroCache(context: Context): Long {
+        val before = dirSizeBytes(context.cacheDir) +
+            (context.externalCacheDir?.let(::dirSizeBytes) ?: 0L)
+        runCatching { context.cacheDir?.listFiles()?.forEach { it.deleteRecursively() } }
+        runCatching { context.externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } }
+        val after = dirSizeBytes(context.cacheDir) +
+            (context.externalCacheDir?.let(::dirSizeBytes) ?: 0L)
+        return (before - after).coerceAtLeast(0L)
+    }
+
+    suspend fun loadBackgroundAppSuggestions(
+        context: Context,
+        targetPkg: String?,
+        existingApps: List<InstalledBoostApp>
+    ): List<BackgroundAppInfo> = withContext(Dispatchers.IO) {
+        val launcherPkg = getDefaultLauncherPackage(context)
+        val usageMap: Map<String, Long> = if (hasUsageStatsPermission(context)) {
+            runCatching {
+                val usm = context.getSystemService(UsageStatsManager::class.java)
+                val end = System.currentTimeMillis()
+                val start = end - 60 * 60 * 1000L // past 1 hour
+                usm?.queryUsageStats(UsageStatsManager.INTERVAL_BEST, start, end)
+                    ?.associate { it.packageName to it.lastTimeUsed }
+                    .orEmpty()
+            }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
+
+        val candidates = existingApps.filter { app ->
+            app.packageName != context.packageName &&
+                app.packageName != targetPkg &&
+                app.packageName != launcherPkg &&
+                app.packageName != SHIZUKU_PACKAGE
+        }
+        candidates
+            .map { app ->
+                BackgroundAppInfo(
+                    packageName = app.packageName,
+                    appLabel = app.appLabel,
+                    isGame = app.isGame,
+                    lastUsedMs = usageMap[app.packageName] ?: 0L
+                )
+            }
+            .sortedWith(
+                compareByDescending<BackgroundAppInfo> { it.lastUsedMs }
+                    .thenBy { it.isGame }
+                    .thenBy { it.appLabel.lowercase() }
+            )
+            .take(8)
+    }
+
+    fun getDefaultLauncherPackage(context: Context): String? = runCatching {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            context.packageManager.resolveActivity(
+                intent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        info?.activityInfo?.packageName
+    }.getOrNull()
+
+    /**
+     * Collects non-system user-installed apps safe to suspend via Shizuku.
+     * STRICTLY excludes system apps, the launcher, Rooting Maestro itself, Shizuku, and the target game.
+     */
+    fun collectSuspendableUserApps(
+        context: Context,
+        targetPkg: String
+    ): List<String> {
+        val pm = context.packageManager
+        val launcherPkg = getDefaultLauncherPackage(context)
+        val installed = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledApplications(0)
+            }
+        }.getOrDefault(emptyList())
+
+        val ownPkg = context.packageName
+        return installed.mapNotNull { ai ->
+            val pkg = ai.packageName ?: return@mapNotNull null
+            if (!isPackageValid(pkg)) return@mapNotNull null
+            val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+                (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            if (isSystem) return@mapNotNull null
+            if (pkg == ownPkg || pkg == targetPkg || pkg == launcherPkg || pkg == SHIZUKU_PACKAGE) {
+                return@mapNotNull null
+            }
+            if (isAndroidGame(ai)) return@mapNotNull null
+            pkg
+        }.distinct().take(24)
+    }
+
+    /**
+     * Checks whether [targetPkg] is currently the foreground app using public UsageStatsManager.
+     * Returns null if Usage Access permission is not granted.
+     */
+    fun isForegroundPackageViaUsageStats(context: Context, targetPkg: String): Boolean? {
+        if (!hasUsageStatsPermission(context)) return null
+        return runCatching {
+            val usm = context.getSystemService(UsageStatsManager::class.java) ?: return null
+            val end = System.currentTimeMillis()
+            val start = end - 120_000L
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
+            val top = stats?.maxByOrNull { it.lastTimeUsed } ?: return null
+            if (top.lastTimeUsed <= 0L) null else top.packageName == targetPkg
+        }.getOrNull()
+    }
 
     val MAX_FPS_METHODS: Set<GameBoostMethod> = GameBoostMethod.entries.toSet()
 
@@ -288,10 +513,13 @@ object GameBoosterEngine {
         isRooted: Boolean,
         shizukuReady: Boolean,
         backendLabel: String,
+        settings: GameBoosterSettings = GameBoosterSettings(),
+        suspendableApps: List<String>? = null,
         execRoot: (String) -> ShellExecOut,
         execShizuku: (String) -> ShellExecOut
     ): BoostApplyResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        val tier = detectTier(isRooted, shizukuReady)
         val saved = mutableMapOf<String, String>()
         val applied = mutableSetOf<String>()
         val logs = mutableListOf<BoostLogEntry>()
@@ -312,6 +540,83 @@ object GameBoosterEngine {
                 action = action,
                 backendLabel = backendLabel
             )
+        }
+
+        // --- Tier 1 (Public Android APIs) — runs cleanly in No-Root and complements Shizuku/Root ---
+        if (settings.dndEnabled && !isRooted && !shizukuReady) {
+            val nm = runCatching { context.getSystemService(NotificationManager::class.java) }.getOrNull()
+            if (nm != null && nm.isNotificationPolicyAccessGranted) {
+                runCatching {
+                    val prevFilter = nm.currentInterruptionFilter
+                    saved["nr_dnd_filter"] = prevFilter.toString()
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    applied += "nr_dnd"
+                    logChange("System", "Do Not Disturb (API)", "filter=$prevFilter", "PRIORITY")
+                }
+            } else {
+                logChange("System", "Do Not Disturb (API)", "skipped", "Grant DND access in Settings", action = "SKIPPED")
+            }
+        }
+
+        if (settings.displayLockEnabled) {
+            val canWrite = runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
+            if (canWrite) {
+                val cr = context.contentResolver
+                runCatching {
+                    val oldMode = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE)
+                    saved["nr_brightness_mode"] = oldMode.toString()
+                    Settings.System.putInt(
+                        cr,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                    )
+                    applied += "nr_brightness_lock"
+                    logChange("Display", "Auto-Brightness", "mode=$oldMode", "MANUAL (locked)")
+                }
+                runCatching {
+                    val oldRot = Settings.System.getInt(cr, Settings.System.ACCELEROMETER_ROTATION)
+                    saved["nr_auto_rotate"] = oldRot.toString()
+                    Settings.System.putInt(cr, Settings.System.ACCELEROMETER_ROTATION, 0)
+                    applied += "nr_rotate_lock"
+                    logChange("Display", "Auto-Rotate", if (oldRot == 1) "ON" else "OFF", "OFF (locked)")
+                }
+                runCatching {
+                    val oldTimeout = Settings.System.getInt(cr, Settings.System.SCREEN_OFF_TIMEOUT)
+                    saved["nr_screen_timeout"] = oldTimeout.toString()
+                    val targetTimeout = maxOf(oldTimeout, SESSION_TIMEOUT_MS)
+                    if (targetTimeout != oldTimeout) {
+                        Settings.System.putInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, targetTimeout)
+                        applied += "nr_screen_timeout"
+                        logChange("Display", "Screen Timeout", "${oldTimeout / 1000}s", "${targetTimeout / 1000}s")
+                    }
+                }
+            } else {
+                logChange("Display", "Display Lock (Settings.System)", "skipped", "Grant Modify System Settings", action = "SKIPPED")
+            }
+        }
+
+        if (tier == GameBoosterTier.NO_ROOT) {
+            // Safe, modest media volume bump (capped at 85% max) & own-cache cleanup
+            runCatching {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                if (am != null) {
+                    val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val capVol = (maxVol * 0.85f).toInt().coerceAtLeast(curVol)
+                    val nextVol = (curVol + 2).coerceAtMost(capVol)
+                    if (nextVol > curVol) {
+                        saved["nr_media_volume"] = curVol.toString()
+                        am.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                        applied += "nr_media_volume"
+                        logChange("Audio", "Media Volume", "$curVol/$maxVol", "$nextVol/$maxVol")
+                    }
+                }
+            }
+            val cleared = clearMaestroCache(context)
+            if (cleared > 0L) {
+                applied += "nr_own_cache"
+                logChange("Storage", "Maestro cache", "${cleared / 1024} KB", "cleared (own app only)")
+            }
         }
 
         if (isRooted) {
@@ -488,7 +793,7 @@ object GameBoosterEngine {
                 logChange("System", "Doze whitelist", "optimized", "+$pkg")
             }
 
-            if (GameBoostMethod.SYS_AUTO_DND in methods) {
+            if (GameBoostMethod.SYS_AUTO_DND in methods && settings.dndEnabled) {
                 val oldZen = exec("settings get global zen_mode 2>/dev/null").stdout.trim()
                 saved["zen_mode"] = oldZen
                 exec("cmd notification set_dnd priority 2>/dev/null || settings put global zen_mode 1 2>/dev/null || true")
@@ -508,6 +813,78 @@ object GameBoosterEngine {
             }
         }
 
+        // --- Tier 2 (Shizuku-exclusive non-root shell optimizations) ---
+        if (tier == GameBoosterTier.SHIZUKU) {
+            if (isPackageValid(pkg)) {
+                val gmRes = execShizuku("cmd game mode performance ${shellSingleQuote(pkg)} 2>/dev/null")
+                if (gmRes.exitCode == 0) {
+                    saved["sh_game_mode_pkg"] = pkg
+                    applied += "sh_game_mode"
+                    logChange("System", "Game Mode (API 31+)", "standard", "performance ($pkg)")
+                }
+            }
+
+            val animKeys = listOf(
+                "window_animation_scale",
+                "transition_animation_scale",
+                "animator_duration_scale"
+            )
+            val animChanged = mutableListOf<String>()
+            animKeys.forEach { key ->
+                val oldVal = execShizuku("settings get global $key 2>/dev/null").stdout.trim()
+                saved["sh_anim_$key"] = oldVal
+                val putRes = execShizuku("settings put global $key 0.5 2>/dev/null")
+                if (putRes.exitCode == 0) {
+                    animChanged += key
+                }
+            }
+            if (animChanged.isNotEmpty()) {
+                applied += "sh_anim_scale"
+                logChange("Display", "Animation Scales (${animChanged.size})", "saved", "0.5x")
+            }
+
+            if (settings.freezeBackgroundApps) {
+                val ownPkg = context.packageName
+                val launcherPkg = getDefaultLauncherPackage(context)
+                val toSuspend = (suspendableApps ?: collectSuspendableUserApps(context, pkg))
+                    .filter { p ->
+                        isPackageValid(p) &&
+                            p != ownPkg &&
+                            p != pkg &&
+                            p != launcherPkg &&
+                            p != SHIZUKU_PACKAGE
+                    }
+                    .distinct()
+                val suspended = mutableListOf<String>()
+                toSuspend.forEach { p ->
+                    val res = execShizuku("pm suspend --user 0 ${shellSingleQuote(p)} 2>/dev/null")
+                    if (res.exitCode == 0) suspended += p
+                }
+                if (suspended.isNotEmpty()) {
+                    saved["sh_suspended_pkgs"] = suspended.joinToString(",")
+                    applied += "sh_suspend_bg"
+                    logChange("RAM", "Suspend 3rd-party apps", "active", "${suspended.size} app(s) suspended")
+                } else {
+                    logChange("RAM", "Suspend 3rd-party apps", "none", "0 suspended (safe fallback)", action = "SKIPPED")
+                }
+            }
+
+            if (settings.aotCompileGame && isPackageValid(pkg)) {
+                val compileRes = execShizuku("cmd package compile -m speed ${shellSingleQuote(pkg)} 2>/dev/null")
+                if (compileRes.exitCode == 0) {
+                    applied += "sh_aot_compile"
+                    logChange("CPU", "AOT compile (-m speed)", "default", pkg)
+                } else {
+                    logChange("CPU", "AOT compile (-m speed)", "skipped", "unsupported/denied", action = "SKIPPED")
+                }
+            }
+
+            val dnsHint = execShizuku("settings get global private_dns_mode 2>/dev/null").stdout.trim()
+            if (dnsHint.isNotBlank()) {
+                logChange("Network", "Private DNS (hint)", dnsHint, "Read-only (edit in System Settings)", action = "INFO")
+            }
+        }
+
         val snapshot = BoostRestoreSnapshot(
             packageName = pkg,
             appLabel = config.appLabel,
@@ -515,9 +892,17 @@ object GameBoosterEngine {
             backendLabel = backendLabel,
             appliedAtMs = now,
             savedValues = saved,
-            appliedMethods = applied
+            appliedMethods = applied,
+            tier = tier
         )
-        val summary = "Applied ${applied.size} boost method(s) for ${config.appLabel} (${config.profile.title}) via $backendLabel."
+        val summary = when (tier) {
+            GameBoosterTier.NO_ROOT ->
+                "No-Root session active for ${config.appLabel}: ${applied.size} basic optimization(s) applied."
+            GameBoosterTier.SHIZUKU ->
+                "Shizuku boost active for ${config.appLabel}: ${applied.size} shell optimization(s) applied."
+            GameBoosterTier.ROOT ->
+                "Applied ${applied.size} boost method(s) for ${config.appLabel} (${config.profile.title}) via $backendLabel."
+        }
         BoostApplyResult(snapshot = snapshot, logEntries = logs, summary = summary)
     }
 
@@ -527,7 +912,8 @@ object GameBoosterEngine {
         isRooted: Boolean,
         shizukuReady: Boolean,
         execRoot: (String) -> ShellExecOut,
-        execShizuku: (String) -> ShellExecOut
+        execShizuku: (String) -> ShellExecOut,
+        context: Context? = null
     ): List<BoostLogEntry> = withContext(Dispatchers.IO) {
         val exec: (String) -> ShellExecOut = if (isRooted) execRoot else execShizuku
         val logs = mutableListOf<BoostLogEntry>()
@@ -649,6 +1035,75 @@ object GameBoosterEngine {
                 }
                 logRestore("System", "Refresh Rate", peak.ifBlank { "auto" })
             }
+            s["sh_game_mode_pkg"]?.let { gmPkg ->
+                if (isPackageValid(gmPkg)) {
+                    execShizuku("cmd game mode standard ${shellSingleQuote(gmPkg)} 2>/dev/null || true")
+                    logRestore("System", "Game Mode", "standard ($gmPkg)")
+                }
+            }
+            s.keys.filter { it.startsWith("sh_anim_") }.forEach { key ->
+                val settingKey = key.removePrefix("sh_anim_")
+                val orig = s[key].orEmpty()
+                if (orig.isBlank() || orig == "null") {
+                    execShizuku("settings delete global $settingKey 2>/dev/null || true")
+                } else {
+                    execShizuku("settings put global $settingKey ${shellSingleQuote(orig)} 2>/dev/null || true")
+                }
+            }
+            if (s.keys.any { it.startsWith("sh_anim_") }) {
+                logRestore("Display", "Animation Scales", "original values")
+            }
+            s["sh_suspended_pkgs"]?.let { raw ->
+                val pkgs = raw.split(',').map { it.trim() }.filter { isPackageValid(it) }
+                pkgs.forEach { p ->
+                    execShizuku("pm unsuspend --user 0 ${shellSingleQuote(p)} 2>/dev/null || true")
+                }
+                if (pkgs.isNotEmpty()) {
+                    logRestore("RAM", "Unsuspend apps", "${pkgs.size} app(s) restored")
+                }
+            }
+        }
+
+        // --- Restore Tier 1 Public API settings (DND, Settings.System, Media Volume) ---
+        if (context != null) {
+            s["nr_dnd_filter"]?.toIntOrNull()?.let { prevFilter ->
+                runCatching {
+                    val nm = context.getSystemService(NotificationManager::class.java)
+                    if (nm != null && nm.isNotificationPolicyAccessGranted) {
+                        nm.setInterruptionFilter(prevFilter)
+                        logRestore("System", "Do Not Disturb (API)", "filter=$prevFilter")
+                    }
+                }
+            }
+            val canWrite = runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
+            if (canWrite) {
+                val cr = context.contentResolver
+                s["nr_brightness_mode"]?.toIntOrNull()?.let { oldMode ->
+                    runCatching {
+                        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, oldMode)
+                        logRestore("Display", "Auto-Brightness", "mode=$oldMode")
+                    }
+                }
+                s["nr_auto_rotate"]?.toIntOrNull()?.let { oldRot ->
+                    runCatching {
+                        Settings.System.putInt(cr, Settings.System.ACCELEROMETER_ROTATION, oldRot)
+                        logRestore("Display", "Auto-Rotate", if (oldRot == 1) "ON" else "OFF")
+                    }
+                }
+                s["nr_screen_timeout"]?.toIntOrNull()?.let { oldTimeout ->
+                    runCatching {
+                        Settings.System.putInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, oldTimeout)
+                        logRestore("Display", "Screen Timeout", "${oldTimeout / 1000}s")
+                    }
+                }
+            }
+            s["nr_media_volume"]?.toIntOrNull()?.let { oldVol ->
+                runCatching {
+                    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    am?.setStreamVolume(AudioManager.STREAM_MUSIC, oldVol, 0)
+                    logRestore("Audio", "Media Volume", "$oldVol")
+                }
+            }
         }
 
         logs
@@ -703,6 +1158,7 @@ object GameBoosterEngine {
             .put("at", snapshot.appliedAtMs)
             .put("saved", savedObj)
             .put("applied", JSONArray(snapshot.appliedMethods.toList()))
+            .put("tier", snapshot.tier.id)
             .toString()
     }
 
@@ -721,14 +1177,22 @@ object GameBoosterEngine {
                     appArr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                 }
             }
+            val backend = obj.optString("backend").ifBlank { "SH" }
+            val inferredTier = GameBoosterTier.fromId(obj.optString("tier"))
+                ?: when {
+                    backend.equals("Shizuku", ignoreCase = true) -> GameBoosterTier.SHIZUKU
+                    backend.equals("No-Root", ignoreCase = true) -> GameBoosterTier.NO_ROOT
+                    else -> GameBoosterTier.ROOT
+                }
             BoostRestoreSnapshot(
                 packageName = pkg,
                 appLabel = obj.optString("label").ifBlank { pkg },
                 profile = GameBoostProfile.fromId(obj.optString("profile")),
-                backendLabel = obj.optString("backend").ifBlank { "SH" },
+                backendLabel = backend,
                 appliedAtMs = obj.optLong("at", 0L),
                 savedValues = saved,
-                appliedMethods = applied
+                appliedMethods = applied,
+                tier = inferredTier
             )
         }.getOrNull()
     }

@@ -108,7 +108,7 @@ object AptioMenuBuilder {
         val r = state.rootAccess
         return when (tab) {
             AptioTab.MAIN -> listOf(
-                AptioHeaderPair("BIOS Version", "1.3.9.1"),
+                AptioHeaderPair("BIOS Version", "1.3.9.2"),
                 AptioHeaderPair("Build Patch", d?.securityPatch?.ifBlank { "Unavailable" } ?: "Unavailable"),
                 AptioHeaderPair("Processor", d?.let { "${it.hardware.ifBlank { it.model }} (${it.primaryAbi})" } ?: "Unavailable"),
                 AptioHeaderPair("Total Memory", d?.let { "${it.totalRamMb} MB" } ?: "Unavailable"),

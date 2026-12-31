@@ -52,6 +52,7 @@ fun BiosGameBoosterScreen(
 ) {
     val gb = state.gameBooster
     val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
+    val tier = GameBoosterEngine.detectTier(isRooted, state.shizukuState.isReady)
     var showLogs by rememberSaveable { mutableStateOf(false) }
     var gamesOnly by rememberSaveable { mutableStateOf(false) }
     val visibleApps = if (gamesOnly) gb.apps.filter { it.isGame } else gb.apps
@@ -64,15 +65,21 @@ fun BiosGameBoosterScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         BiosFrameBox(
-            title = "BUILT-IN GAME BOOSTER [${if (isRooted) "ROOT" else "LIMITED"}]",
+            title = "BUILT-IN GAME BOOSTER [${tier.shortLabel.uppercase()}]",
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("bios_game_booster_screen")
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = if (isRooted) "ENGINE: ${state.rootAccess.providerName.ifBlank { "SU" }} (UID=0) • ALL METHODS"
-                    else GameBoosterEngine.SHIZUKU_ROOT_BANNER,
+                    text = when (tier) {
+                        com.example.data.model.GameBoosterTier.ROOT ->
+                            "ENGINE: ${state.rootAccess.providerName.ifBlank { "SU" }} (UID=0) • ALL METHODS"
+                        com.example.data.model.GameBoosterTier.SHIZUKU ->
+                            "ENGINE: SHIZUKU • GAME MODE / SUSPEND / SCALES"
+                        com.example.data.model.GameBoosterTier.NO_ROOT ->
+                            GameBoosterEngine.NO_ROOT_BADGE.uppercase()
+                    },
                     style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
                     color = if (isRooted) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
                 )

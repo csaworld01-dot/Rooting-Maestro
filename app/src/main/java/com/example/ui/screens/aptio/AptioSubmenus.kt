@@ -368,7 +368,7 @@ internal fun AptioSubmenuContent(
         AptioSubmenu.GENERAL_HELP -> {
             AptioText(
                 text = """
-                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9.1
+                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9.2
 
                     - Tap top tabs (Main, Advanced, Boot, Security, Save & Exit) or use < / > keys to switch screens.
                     - Use ^ / v to move the blue selection bar across rows. Live descriptions update on the right pane.

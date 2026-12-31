@@ -186,6 +186,63 @@ data class BoostLogEntry(
     val backendLabel: String
 )
 
+enum class GameBoosterTier(
+    val id: String,
+    val badgeLabel: String,
+    val shortLabel: String
+) {
+    NO_ROOT(
+        id = "no_root",
+        badgeLabel = "No-Root Mode - Basic Optimizations Only",
+        shortLabel = "No-Root"
+    ),
+    SHIZUKU(
+        id = "shizuku",
+        badgeLabel = "Shizuku Mode - Shell Optimizations (No Root)",
+        shortLabel = "Shizuku"
+    ),
+    ROOT(
+        id = "root",
+        badgeLabel = "Root Mode - Full Kernel & System Boost",
+        shortLabel = "Root"
+    );
+
+    companion object {
+        fun fromId(id: String?): GameBoosterTier? =
+            entries.firstOrNull { it.id == id }
+    }
+}
+
+data class GameBoosterSettings(
+    val hudEnabled: Boolean = false,
+    val dndEnabled: Boolean = true,
+    val displayLockEnabled: Boolean = false,
+    val freezeBackgroundApps: Boolean = false,
+    val aotCompileGame: Boolean = false
+)
+
+data class GameBoosterPermissionStatus(
+    val canDrawOverlays: Boolean = false,
+    val dndAccessGranted: Boolean = false,
+    val canWriteSettings: Boolean = false,
+    val usageAccessGranted: Boolean = false
+)
+
+data class BackgroundAppInfo(
+    val packageName: String,
+    val appLabel: String,
+    val isGame: Boolean = false,
+    val lastUsedMs: Long = 0L
+)
+
+data class DeviceQuickStats(
+    val availRamMb: Long = 0L,
+    val totalRamMb: Long = 0L,
+    val freeStorageMb: Long = 0L,
+    val totalStorageMb: Long = 0L,
+    val maestroCacheBytes: Long = 0L
+)
+
 data class BoostRestoreSnapshot(
     val packageName: String,
     val appLabel: String,
@@ -193,7 +250,8 @@ data class BoostRestoreSnapshot(
     val backendLabel: String,
     val appliedAtMs: Long,
     val savedValues: Map<String, String> = emptyMap(),
-    val appliedMethods: Set<String> = emptySet()
+    val appliedMethods: Set<String> = emptySet(),
+    val tier: GameBoosterTier = GameBoosterTier.ROOT
 )
 
 data class GameBoosterUiState(
@@ -205,5 +263,12 @@ data class GameBoosterUiState(
     val currentTempC: Float? = null,
     val thermalDecision: ThermalGuardDecision = ThermalGuardDecision.KEEP,
     val busy: Boolean = false,
-    val statusBanner: String? = null
+    val statusBanner: String? = null,
+    val tier: GameBoosterTier = GameBoosterTier.NO_ROOT,
+    val settings: GameBoosterSettings = GameBoosterSettings(),
+    val permissions: GameBoosterPermissionStatus = GameBoosterPermissionStatus(),
+    val backgroundApps: List<BackgroundAppInfo> = emptyList(),
+    val quickStats: DeviceQuickStats = DeviceQuickStats(),
+    val shizukuInstalled: Boolean = false,
+    val hudActive: Boolean = false
 )

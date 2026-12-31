@@ -10,6 +10,8 @@ import com.example.data.model.BoostLogEntry
 import com.example.data.model.BoostRestoreSnapshot
 import com.example.data.model.GameBoostMethod
 import com.example.data.model.GameBoostProfile
+import com.example.data.model.GameBoosterSettings
+import com.example.data.model.GameBoosterTier
 import com.example.data.model.GameProfileConfig
 import com.example.data.model.ThermalGuardDecision
 import com.example.data.repository.GameBoosterEngine
@@ -296,5 +298,125 @@ class GameBoosterEngineTest {
         assertFalse("Hint-only app must not appear in Games Only", "com.example.gamelauncher.notes" in gamesOnly)
         assertFalse("Camera must not appear in Games Only", "com.android.camera" in gamesOnly)
         assertFalse("Play Store must not appear in Games Only", "com.android.vending" in gamesOnly)
+    }
+
+    @Test
+    fun detectTier_prioritizesRootThenShizukuThenNoRoot() {
+        assertEquals(GameBoosterTier.ROOT, GameBoosterEngine.detectTier(isRooted = true, shizukuReady = true))
+        assertEquals(GameBoosterTier.ROOT, GameBoosterEngine.detectTier(isRooted = true, shizukuReady = false))
+        assertEquals(GameBoosterTier.SHIZUKU, GameBoosterEngine.detectTier(isRooted = false, shizukuReady = true))
+        assertEquals(GameBoosterTier.NO_ROOT, GameBoosterEngine.detectTier(isRooted = false, shizukuReady = false))
+        assertEquals("No-Root Mode - Basic Optimizations Only", GameBoosterTier.NO_ROOT.badgeLabel)
+    }
+
+    @Test
+    fun noRootMode_appliesAndRestoresSafelyWithoutRootOrShizuku() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val cfg = GameProfileConfig("com.example.demo", "Demo Game", GameBoostProfile.MAX_FPS)
+        val result = GameBoosterEngine.applyBoost(
+            context = context,
+            config = cfg,
+            isRooted = false,
+            shizukuReady = false,
+            backendLabel = "No-Root",
+            settings = GameBoosterSettings(
+                hudEnabled = true,
+                dndEnabled = true,
+                displayLockEnabled = true,
+                freezeBackgroundApps = true,
+                aotCompileGame = true
+            ),
+            execRoot = { error("Root must not be called in No-Root mode") },
+            execShizuku = { error("Shizuku must not be called in No-Root mode") }
+        )
+        assertEquals(GameBoosterTier.NO_ROOT, result.snapshot.tier)
+        assertTrue(result.summary.contains("No-Root"))
+        assertTrue(result.logEntries.any { it.action == "SKIPPED" }) // denied DND/WriteSettings handled gracefully
+
+        val decoded = GameBoosterEngine.decodeSnapshot(GameBoosterEngine.encodeSnapshot(result.snapshot))
+        assertEquals(GameBoosterTier.NO_ROOT, decoded?.tier)
+
+        val restoreLogs = GameBoosterEngine.restoreBoost(
+            snapshot = decoded!!,
+            reason = "Game closed",
+            isRooted = false,
+            shizukuReady = false,
+            execRoot = { error("Root must not be called in No-Root restore") },
+            execShizuku = { error("Shizuku must not be called in No-Root restore") },
+            context = context
+        )
+        assertNotNull(restoreLogs)
+    }
+
+    @Test
+    fun shizukuMode_gameModeAnimationScalesSuspendAndAot_saveAndRestoreSafely() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val cfg = GameProfileConfig("com.example.shooter", "Shooter", GameBoostProfile.MAX_FPS)
+        val cmds = mutableListOf<String>()
+        val result = GameBoosterEngine.applyBoost(
+            context = context,
+            config = cfg,
+            isRooted = false,
+            shizukuReady = true,
+            backendLabel = "Shizuku",
+            settings = GameBoosterSettings(
+                dndEnabled = true,
+                displayLockEnabled = false,
+                freezeBackgroundApps = true,
+                aotCompileGame = true
+            ),
+            suspendableApps = listOf(
+                context.packageName, // MUST be excluded
+                cfg.packageName, // MUST be excluded
+                GameBoosterEngine.SHIZUKU_PACKAGE, // MUST be excluded
+                "com.example.social" // allowed 3rd-party app
+            ),
+            execRoot = { error("Root must not be called in Shizuku mode") },
+            execShizuku = { cmd ->
+                cmds += cmd
+                val out = if (cmd.contains("settings get global") && cmd.contains("animation_scale")) "1.0"
+                else if (cmd.contains("settings get global animator_duration_scale")) "1.0"
+                else "0"
+                ShellExecOut(exitCode = 0, stdout = out, stderr = "")
+            }
+        )
+
+        assertEquals(GameBoosterTier.SHIZUKU, result.snapshot.tier)
+        assertTrue(cmds.any { it.contains("cmd game mode performance 'com.example.shooter'") })
+        assertTrue(cmds.any { it.contains("settings put global window_animation_scale 0.5") })
+        assertTrue(cmds.any { it.contains("cmd package compile -m speed 'com.example.shooter'") })
+        assertTrue(cmds.any { it.contains("pm suspend --user 0 'com.example.social'") })
+        assertFalse(cmds.any { it.contains("pm suspend --user 0 '${context.packageName}'") })
+        assertFalse(cmds.any { it.contains("pm suspend --user 0 'com.example.shooter'") })
+        assertFalse(cmds.any { it.contains("pm suspend --user 0 '${GameBoosterEngine.SHIZUKU_PACKAGE}'") })
+
+        val restoreCmds = mutableListOf<String>()
+        GameBoosterEngine.restoreBoost(
+            snapshot = result.snapshot,
+            reason = "Game closed",
+            isRooted = false,
+            shizukuReady = true,
+            execRoot = { error("Root must not be called") },
+            execShizuku = { cmd ->
+                restoreCmds += cmd
+                ShellExecOut(exitCode = 0, stdout = "", stderr = "")
+            },
+            context = context
+        )
+        assertTrue(restoreCmds.any { it.contains("cmd game mode standard 'com.example.shooter'") })
+        assertTrue(restoreCmds.any { it.contains("settings put global window_animation_scale '1.0'") })
+        assertTrue(restoreCmds.any { it.contains("pm unsuspend --user 0 'com.example.social'") })
+    }
+
+    @Test
+    fun clearMaestroCache_deletesOwnCacheFilesOnly() {
+        val context = RuntimeEnvironment.getApplication()
+        val tempFile = java.io.File(context.cacheDir, "test_gb_cache.tmp").apply {
+            writeBytes(ByteArray(2048))
+        }
+        assertTrue(tempFile.exists())
+        val freed = GameBoosterEngine.clearMaestroCache(context)
+        assertTrue(freed >= 2048L)
+        assertFalse(tempFile.exists())
     }
 }

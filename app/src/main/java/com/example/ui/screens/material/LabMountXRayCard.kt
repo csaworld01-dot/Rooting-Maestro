@@ -140,7 +140,7 @@ internal fun MountStealthXRayLabCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "v1.3.9.1 • /proc mounts, caps & FS audit",
+                            text = "v1.3.9.2 • /proc mounts, caps & FS audit",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -25,7 +25,7 @@ object ModuleStoreService {
 
     private const val CONNECT_TIMEOUT_MS = 9000
     private const val READ_TIMEOUT_MS = 12000
-    private const val USER_AGENT = "RootingMaestro/1.3.9.1"
+    private const val USER_AGENT = "RootingMaestro/1.3.9.2"
 
     // Real open-source GitHub repositories whose releases are queried live over HTTPS
     private val FEATURED_REPOS = listOf(

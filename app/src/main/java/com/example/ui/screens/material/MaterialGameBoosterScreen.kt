@@ -90,13 +90,21 @@ fun MaterialGameBoosterScreen(
     onRefreshTemp: () -> Unit,
     onSaveProfile: (GameProfileConfig) -> Unit,
     onBoostAndLaunch: (InstalledBoostApp) -> Unit,
+    onLaunchOnly: (InstalledBoostApp) -> Unit = onBoostAndLaunch,
     onUndoAllBoosts: () -> Unit,
     onClearLogs: () -> Unit,
+    onUpdateSettings: (com.example.data.model.GameBoosterSettings) -> Unit = {},
+    onRequestPermission: (String) -> Unit = {},
+    onInstallShizuku: () -> Unit = {},
+    onClearCache: () -> Unit = {},
+    onOpenAppInfo: (String) -> Unit = {},
+    onStopHud: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val gb = state.gameBooster
     val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
     val shizukuReady = state.shizukuState.isReady
+    val tier = GameBoosterEngine.detectTier(isRooted, shizukuReady)
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Games & Apps, 1 = Boost Log
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var gamesOnly by rememberSaveable { mutableStateOf(false) }
@@ -170,13 +178,20 @@ fun MaterialGameBoosterScreen(
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                     )
                                     Text(
-                                        text = when {
-                                            isRooted -> "FULL MODE • ${state.rootAccess.providerName.ifBlank { "SU" }} (uid=0)"
-                                            shizukuReady -> "LIMITED MODE • Shizuku (non-root)"
-                                            else -> "LIMITED • No Root / No Shizuku"
+                                        text = when (tier) {
+                                            com.example.data.model.GameBoosterTier.ROOT ->
+                                                "ROOT MODE • ${state.rootAccess.providerName.ifBlank { "SU" }} (uid=0)"
+                                            com.example.data.model.GameBoosterTier.SHIZUKU ->
+                                                "SHIZUKU MODE • Shell (no root)"
+                                            com.example.data.model.GameBoosterTier.NO_ROOT ->
+                                                "NO-ROOT MODE • Public Android APIs"
                                         },
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                        color = if (isRooted) Color(0xFF10B981) else Color(0xFFF59E0B)
+                                        color = when (tier) {
+                                            com.example.data.model.GameBoosterTier.ROOT -> Color(0xFF10B981)
+                                            com.example.data.model.GameBoosterTier.SHIZUKU -> Color(0xFF3B82F6)
+                                            com.example.data.model.GameBoosterTier.NO_ROOT -> Color(0xFFF59E0B)
+                                        }
                                     )
                                 }
                             }
@@ -190,28 +205,14 @@ fun MaterialGameBoosterScreen(
                             }
                         }
 
-                        // Non-root / Shizuku banner
-                        if (!isRooted) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF451A03).copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.7f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(18.dp))
-                                    Text(
-                                        text = GameBoosterEngine.SHIZUKU_ROOT_BANNER,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color(0xFFFDE68A)
-                                    )
-                                }
-                            }
-                        }
+                        // Auto-detected 3-Tier badge + capabilities + Install Shizuku
+                        GameBoosterTierAndCapabilitiesCard(
+                            tier = tier,
+                            shizukuInstalled = gb.shizukuInstalled,
+                            hudActive = gb.hudActive,
+                            onInstallShizuku = onInstallShizuku,
+                            onStopHud = onStopHud
+                        )
 
                         // Thermal Guard live readout + Panic Undo All Boosts button
                         val tempColor = when (gb.thermalDecision) {
@@ -327,6 +328,24 @@ fun MaterialGameBoosterScreen(
             }
 
             if (selectedTab == 0) {
+                item {
+                    GameBoosterSettingsCard(
+                        tier = tier,
+                        settings = gb.settings,
+                        permissions = gb.permissions,
+                        onUpdateSettings = onUpdateSettings,
+                        onRequestPermission = onRequestPermission
+                    )
+                }
+                item {
+                    GameBoosterStorageAndBgCard(
+                        quickStats = gb.quickStats,
+                        backgroundApps = gb.backgroundApps,
+                        usageAccessGranted = gb.permissions.usageAccessGranted,
+                        onClearCache = onClearCache,
+                        onOpenAppInfo = onOpenAppInfo
+                    )
+                }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -489,7 +508,7 @@ fun MaterialGameBoosterScreen(
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     IconButton(
                                         onClick = { editingApp = app },
@@ -500,6 +519,13 @@ fun MaterialGameBoosterScreen(
                                             contentDescription = "Configure profile for ${app.appLabel}",
                                             modifier = Modifier.size(20.dp)
                                         )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onLaunchOnly(app) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier.testTag("gb_launch_only_${app.packageName}")
+                                    ) {
+                                        Text("Launch", maxLines = 1, softWrap = false)
                                     }
                                     Button(
                                         onClick = { onBoostAndLaunch(app) },

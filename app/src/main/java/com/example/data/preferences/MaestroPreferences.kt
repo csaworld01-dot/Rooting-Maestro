@@ -46,7 +46,12 @@ data class StoredSettings(
     val lastManualExportMs: Long = 0L,
     val lastBackupLocation: String = "Downloads/MaestroBackup",
     val fileManagerPrefsJson: String = "",
-    val suPoliciesBackupJson: String = ""
+    val suPoliciesBackupJson: String = "",
+    val gbHudEnabled: Boolean = false,
+    val gbDndEnabled: Boolean = true,
+    val gbDisplayLockEnabled: Boolean = false,
+    val gbFreezeBgApps: Boolean = false,
+    val gbAotCompileGame: Boolean = false
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -75,6 +80,11 @@ class MaestroPreferences(private val context: Context) {
         val LAST_BACKUP_LOCATION = stringPreferencesKey("last_backup_location")
         val FILE_MANAGER_PREFS_JSON = stringPreferencesKey("file_manager_prefs_json")
         val SU_POLICIES_BACKUP_JSON = stringPreferencesKey("su_policies_backup_json")
+        val GB_HUD_ENABLED = booleanPreferencesKey("gb_hud_enabled")
+        val GB_DND_ENABLED = booleanPreferencesKey("gb_dnd_enabled")
+        val GB_DISPLAY_LOCK_ENABLED = booleanPreferencesKey("gb_display_lock_enabled")
+        val GB_FREEZE_BG_APPS = booleanPreferencesKey("gb_freeze_bg_apps")
+        val GB_AOT_COMPILE_GAME = booleanPreferencesKey("gb_aot_compile_game")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -101,7 +111,12 @@ class MaestroPreferences(private val context: Context) {
             lastManualExportMs = prefs[Keys.LAST_MANUAL_EXPORT_MS] ?: 0L,
             lastBackupLocation = prefs[Keys.LAST_BACKUP_LOCATION] ?: "Downloads/MaestroBackup",
             fileManagerPrefsJson = prefs[Keys.FILE_MANAGER_PREFS_JSON] ?: "",
-            suPoliciesBackupJson = prefs[Keys.SU_POLICIES_BACKUP_JSON] ?: ""
+            suPoliciesBackupJson = prefs[Keys.SU_POLICIES_BACKUP_JSON] ?: "",
+            gbHudEnabled = prefs[Keys.GB_HUD_ENABLED] ?: false,
+            gbDndEnabled = prefs[Keys.GB_DND_ENABLED] ?: true,
+            gbDisplayLockEnabled = prefs[Keys.GB_DISPLAY_LOCK_ENABLED] ?: false,
+            gbFreezeBgApps = prefs[Keys.GB_FREEZE_BG_APPS] ?: false,
+            gbAotCompileGame = prefs[Keys.GB_AOT_COMPILE_GAME] ?: false
         )
     }
 
@@ -165,6 +180,22 @@ class MaestroPreferences(private val context: Context) {
 
     suspend fun setGameBoosterLogsJson(json: String) {
         context.maestroDataStore.edit { it[Keys.GB_LOGS] = json }
+    }
+
+    suspend fun setGameBoosterSettings(
+        hudEnabled: Boolean,
+        dndEnabled: Boolean,
+        displayLockEnabled: Boolean,
+        freezeBackgroundApps: Boolean,
+        aotCompileGame: Boolean
+    ) {
+        context.maestroDataStore.edit {
+            it[Keys.GB_HUD_ENABLED] = hudEnabled
+            it[Keys.GB_DND_ENABLED] = dndEnabled
+            it[Keys.GB_DISPLAY_LOCK_ENABLED] = displayLockEnabled
+            it[Keys.GB_FREEZE_BG_APPS] = freezeBackgroundApps
+            it[Keys.GB_AOT_COMPILE_GAME] = aotCompileGame
+        }
     }
 
     suspend fun setEncryptionWarningSeen(seen: Boolean) {
