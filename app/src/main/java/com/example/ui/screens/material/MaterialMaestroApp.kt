@@ -537,7 +537,9 @@ fun MaterialMaestroApp(
                                         viewModel.reopenRestoreResultDialog()
                                     }
                                 },
-                                onDismissRestoreReport = viewModel::dismissRestoreResultDialog
+                                onDismissRestoreReport = viewModel::dismissRestoreResultDialog,
+                                onSetRootSafeguardEnabled = viewModel::setRootModeSafeguardEnabled,
+                                onSetMakeSafeguardEasier = viewModel::setMakeSafeguardEasier
                             )
                         }
                     }

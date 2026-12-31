@@ -51,7 +51,9 @@ data class StoredSettings(
     val gbDndEnabled: Boolean = true,
     val gbDisplayLockEnabled: Boolean = false,
     val gbFreezeBgApps: Boolean = false,
-    val gbAotCompileGame: Boolean = false
+    val gbAotCompileGame: Boolean = false,
+    val gbRootModeSafeguardEnabled: Boolean = true,
+    val gbMakeSafeguardEasier: Boolean = false
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -85,6 +87,8 @@ class MaestroPreferences(private val context: Context) {
         val GB_DISPLAY_LOCK_ENABLED = booleanPreferencesKey("gb_display_lock_enabled")
         val GB_FREEZE_BG_APPS = booleanPreferencesKey("gb_freeze_bg_apps")
         val GB_AOT_COMPILE_GAME = booleanPreferencesKey("gb_aot_compile_game")
+        val GB_ROOT_SAFEGUARD_ENABLED = booleanPreferencesKey("gb_root_mode_safeguard_enabled")
+        val GB_MAKE_SAFEGUARD_EASIER = booleanPreferencesKey("gb_make_safeguard_easier")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -116,7 +120,9 @@ class MaestroPreferences(private val context: Context) {
             gbDndEnabled = prefs[Keys.GB_DND_ENABLED] ?: true,
             gbDisplayLockEnabled = prefs[Keys.GB_DISPLAY_LOCK_ENABLED] ?: false,
             gbFreezeBgApps = prefs[Keys.GB_FREEZE_BG_APPS] ?: false,
-            gbAotCompileGame = prefs[Keys.GB_AOT_COMPILE_GAME] ?: false
+            gbAotCompileGame = prefs[Keys.GB_AOT_COMPILE_GAME] ?: false,
+            gbRootModeSafeguardEnabled = prefs[Keys.GB_ROOT_SAFEGUARD_ENABLED] ?: true,
+            gbMakeSafeguardEasier = prefs[Keys.GB_MAKE_SAFEGUARD_EASIER] ?: false
         )
     }
 
@@ -196,6 +202,14 @@ class MaestroPreferences(private val context: Context) {
             it[Keys.GB_FREEZE_BG_APPS] = freezeBackgroundApps
             it[Keys.GB_AOT_COMPILE_GAME] = aotCompileGame
         }
+    }
+
+    suspend fun setRootModeSafeguardEnabled(enabled: Boolean) {
+        context.maestroDataStore.edit { it[Keys.GB_ROOT_SAFEGUARD_ENABLED] = enabled }
+    }
+
+    suspend fun setMakeSafeguardEasier(enabled: Boolean) {
+        context.maestroDataStore.edit { it[Keys.GB_MAKE_SAFEGUARD_EASIER] = enabled }
     }
 
     suspend fun setEncryptionWarningSeen(seen: Boolean) {

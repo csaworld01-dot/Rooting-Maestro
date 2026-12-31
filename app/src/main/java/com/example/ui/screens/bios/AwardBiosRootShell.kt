@@ -271,6 +271,11 @@ fun AwardBiosRootShell(
                         onExportBackup = viewModel::exportBackup,
                         onImportBackup = onPickBackupZip
                     )
+                    BiosScreen.SAFEGUARD_SETTINGS -> BiosSafeguardSettingsScreen(
+                        state = state,
+                        onSetSafeguardEnabled = viewModel::setRootModeSafeguardEnabled,
+                        onSetMakeEasier = viewModel::setMakeSafeguardEasier
+                    )
                     BiosScreen.UNNECESSARY_LAB -> BiosUnnecessaryLabScreen(
                         state = state,
                         onSelectPalette = viewModel::setBiosPaletteMode,

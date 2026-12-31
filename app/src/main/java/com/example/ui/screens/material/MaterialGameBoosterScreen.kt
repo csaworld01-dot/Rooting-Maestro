@@ -214,6 +214,19 @@ fun MaterialGameBoosterScreen(
                             onStopHud = onStopHud
                         )
 
+                        if (tier == com.example.data.model.GameBoosterTier.ROOT) {
+                            if (!gb.rootModeSafeguardEnabled) {
+                                SafeguardDisabledWarningBanner(compact = true)
+                            } else {
+                                Text(
+                                    text = "Root Mode Safeguard: ON (System, thermal & stock max caps enforced)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = Color(0xFF10B981),
+                                    modifier = Modifier.testTag("gb_safeguard_on_badge")
+                                )
+                            }
+                        }
+
                         // Thermal Guard live readout + Panic Undo All Boosts button
                         val tempColor = when (gb.thermalDecision) {
                             ThermalGuardDecision.EMERGENCY_RESTORE -> MaterialTheme.colorScheme.error

@@ -438,6 +438,7 @@ object GameBoosterEngine {
         snapshot: BoostRestoreSnapshot,
         requestedMethods: Set<GameBoostMethod>,
         isRooted: Boolean,
+        safeguardEnabled: Boolean = true,
         execRoot: (String) -> ShellExecOut
     ): Pair<BoostRestoreSnapshot, List<BoostLogEntry>> = withContext(Dispatchers.IO) {
         if (!isRooted || !isPackageValid(snapshot.packageName)) {
@@ -453,37 +454,53 @@ object GameBoosterEngine {
 
         val pid = execRoot("pidof ${shellSingleQuote(snapshot.packageName)} 2>/dev/null")
             .stdout.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
-        if (pid.isEmpty() || !pid.all { it.isDigit() }) {
+        val pidInt = pid.toIntOrNull()
+        if (pid.isEmpty() || pidInt == null) {
             return@withContext snapshot to emptyList()
         }
 
+        val cmdline = execRoot("cat /proc/$pid/cmdline 2>/dev/null").stdout
         val saved = snapshot.savedValues.toMutableMap()
         val applied = snapshot.appliedMethods.toMutableSet()
         val logs = mutableListOf<BoostLogEntry>()
         var seq = System.currentTimeMillis()
 
         if (needAffinity) {
-            val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-            val bigMask = if (cores >= 8) "f0" else if (cores >= 4) "0c" else "0f"
-            execRoot("taskset -p $bigMask $pid 2>/dev/null || true")
-            applied += GameBoostMethod.CPU_AFFINITY.id
-            logs += BoostLogEntry(
-                id = ++seq,
-                timestampMs = System.currentTimeMillis(),
-                packageName = snapshot.packageName,
-                category = "CPU",
-                target = "PID $pid affinity",
-                oldValue = "all cores",
-                newValue = "big mask 0x$bigMask",
-                action = "APPLIED (post-launch)",
-                backendLabel = snapshot.backendLabel
-            )
+            if (!GameBoosterSafeguard.isCriticalProcess(pidInt, cmdline, null)) {
+                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                val bigMask = if (cores >= 8) "f0" else if (cores >= 4) "0c" else "0f"
+                val cmd = "taskset -p $bigMask $pid 2>/dev/null || true"
+                if (GameBoosterSafeguard.validatePrivilegedCommand(cmd).allowed) {
+                    execRoot(cmd)
+                    applied += GameBoostMethod.CPU_AFFINITY.id
+                    logs += BoostLogEntry(
+                        id = ++seq,
+                        timestampMs = System.currentTimeMillis(),
+                        packageName = snapshot.packageName,
+                        category = "CPU",
+                        target = "PID $pid affinity",
+                        oldValue = "all cores",
+                        newValue = "big mask 0x$bigMask",
+                        action = "APPLIED (post-launch)",
+                        backendLabel = snapshot.backendLabel
+                    )
+                }
+            }
         }
         if (needLmk) {
-            val oldAdj = execRoot("cat /proc/$pid/oom_score_adj 2>/dev/null").stdout.trim()
-            if (oldAdj.isNotEmpty()) {
-                saved["oom_pid_$pid"] = oldAdj
-                execRoot("echo -800 > /proc/$pid/oom_score_adj 2>/dev/null || true")
+            val oldAdjRaw = execRoot("cat /proc/$pid/oom_score_adj 2>/dev/null").stdout.trim()
+            val oldAdjInt = oldAdjRaw.toIntOrNull()
+            val desiredAdj = -800
+            val oomCheck = GameBoosterSafeguard.validateOomScoreAdj(
+                pid = pidInt,
+                cmdline = cmdline,
+                currentOomScoreAdj = oldAdjInt,
+                desiredOomScoreAdj = desiredAdj,
+                safeguardEnabled = safeguardEnabled
+            )
+            if (oldAdjRaw.isNotEmpty() && oomCheck.allowed) {
+                saved["oom_pid_$pid"] = oldAdjRaw
+                execRoot("echo ${oomCheck.value} > /proc/$pid/oom_score_adj 2>/dev/null || true")
                 applied += GameBoostMethod.RAM_LMK_LOCK.id
                 logs += BoostLogEntry(
                     id = ++seq,
@@ -491,9 +508,21 @@ object GameBoosterEngine {
                     packageName = snapshot.packageName,
                     category = "RAM",
                     target = "oom_score_adj ($pid)",
-                    oldValue = oldAdj,
-                    newValue = "-800 (LMK protected)",
+                    oldValue = oldAdjRaw,
+                    newValue = "${oomCheck.value} (LMK protected)",
                     action = "APPLIED (post-launch)",
+                    backendLabel = snapshot.backendLabel
+                )
+            } else if (!oomCheck.allowed) {
+                logs += BoostLogEntry(
+                    id = ++seq,
+                    timestampMs = System.currentTimeMillis(),
+                    packageName = snapshot.packageName,
+                    category = "Safeguard",
+                    target = "oom_score_adj ($pid)",
+                    oldValue = oldAdjRaw.ifBlank { "unknown" },
+                    newValue = oomCheck.reason ?: "Blocked by Safeguard",
+                    action = "BLOCKED",
                     backendLabel = snapshot.backendLabel
                 )
             }
@@ -514,6 +543,7 @@ object GameBoosterEngine {
         shizukuReady: Boolean,
         backendLabel: String,
         settings: GameBoosterSettings = GameBoosterSettings(),
+        safeguardEnabled: Boolean = true,
         suspendableApps: List<String>? = null,
         execRoot: (String) -> ShellExecOut,
         execShizuku: (String) -> ShellExecOut
@@ -620,9 +650,20 @@ object GameBoosterEngine {
         }
 
         if (isRooted) {
+            val liveTemp = readCurrentTempC(context)
+            val thermalDecision = evaluateThermalGuard(liveTemp)
+
+            fun safeExecRoot(cmd: String): ShellExecOut {
+                val guard = GameBoosterSafeguard.validatePrivilegedCommand(cmd)
+                if (!guard.allowed) {
+                    logChange("Safeguard", "Thermal/Path Guard", "blocked", guard.reason ?: "Rejected", action = "BLOCKED")
+                    return ShellExecOut(exitCode = 1, stdout = "", stderr = guard.reason.orEmpty())
+                }
+                return execRoot(cmd)
+            }
+
             if (GameBoostMethod.CPU_GOVERNOR in methods) {
-                val targetGov = if (config.profile == GameBoostProfile.MAX_FPS) "performance" else "schedutil"
-                val govDump = execRoot(
+                val govDump = safeExecRoot(
                     "for d in /sys/devices/system/cpu/cpu[0-9]*; do " +
                         "c=\$(basename \"\$d\"); " +
                         "gf=\"\$d/cpufreq/scaling_governor\"; " +
@@ -639,17 +680,23 @@ object GameBoosterEngine {
                         val curGov = parts[2].trim()
                         val avail = parts[3].trim().split(Regex("\\s+")).filter { it.isNotBlank() }
                         if (cpuName.matches(Regex("^cpu[0-9]+$")) && curGov.isNotEmpty()) {
-                            val chosen = when {
-                                avail.isEmpty() || targetGov in avail -> targetGov
-                                config.profile != GameBoostProfile.MAX_FPS ->
-                                    listOf("schedutil", "interactive", "ondemand", "conservative").firstOrNull { it in avail } ?: curGov
-                                else -> curGov
-                            }
-                            saved["cpu_gov_$cpuName"] = curGov
-                            execRoot("[ -w /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor ] && echo ${shellSingleQuote(chosen)} > /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor")
-                            if (!changedAny) {
-                                logChange("CPU", "$cpuName scaling_governor", curGov, chosen)
-                                changedAny = true
+                            val validation = GameBoosterSafeguard.validateGovernorSelection(
+                                profile = config.profile,
+                                currentGovernor = curGov,
+                                availableGovernors = avail,
+                                thermalDecision = thermalDecision,
+                                safeguardEnabled = safeguardEnabled
+                            )
+                            if (validation.allowed && validation.value != null) {
+                                val chosen = validation.value
+                                saved["cpu_gov_$cpuName"] = curGov
+                                safeExecRoot("[ -w /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor ] && echo ${shellSingleQuote(chosen)} > /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor")
+                                if (!changedAny) {
+                                    logChange("CPU", "$cpuName scaling_governor", curGov, chosen)
+                                    changedAny = true
+                                }
+                            } else if (!changedAny && !validation.allowed) {
+                                logChange("Safeguard", "$cpuName scaling_governor", curGov, validation.reason ?: "Blocked", action = "BLOCKED")
                             }
                         }
                     }
@@ -660,102 +707,167 @@ object GameBoosterEngine {
             }
 
             if (GameBoostMethod.CPU_MIN_FREQ in methods) {
-                val minRaw = execRoot("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 2>/dev/null").stdout.trim().toLongOrNull()
-                val maxRaw = execRoot("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null").stdout.trim().toLongOrNull()
-                if (minRaw != null && maxRaw != null && minRaw < maxRaw) {
-                    val safeBoost = computeSafeBoostMinFreq(minRaw, maxRaw, config.profile)
-                    if (safeBoost > minRaw) {
-                        saved["cpu_min_freq"] = minRaw.toString()
-                        execRoot(
-                            "if [ -w /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq ]; then " +
-                                "echo $safeBoost > /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq; fi"
-                        )
-                        applied += GameBoostMethod.CPU_MIN_FREQ.id
-                        logChange("CPU", "cpu0 scaling_min_freq", "${minRaw / 1000} MHz", "${safeBoost / 1000} MHz (<= stock max)")
+                val freqDump = safeExecRoot(
+                    "for d in /sys/devices/system/cpu/cpu[0-9]*; do " +
+                        "c=\$(basename \"\$d\"); " +
+                        "mnf=\"\$d/cpufreq/scaling_min_freq\"; " +
+                        "mxf=\"\$d/cpufreq/scaling_max_freq\"; " +
+                        "avf=\"\$d/cpufreq/scaling_available_frequencies\"; " +
+                        "if [ -r \"\$mnf\" ] && [ -r \"\$mxf\" ]; then " +
+                        "echo \"FRQ|\$c|\$(cat \"\$mnf\" 2>/dev/null | tr -d '\\r\\n')|\$(cat \"\$mxf\" 2>/dev/null | tr -d '\\r\\n')|\$(cat \"\$avf\" 2>/dev/null | tr -d '\\r\\n')\"; " +
+                        "fi; done"
+                ).stdout
+                var raisedAnyCluster = false
+                freqDump.lineSequence().forEach { line ->
+                    val parts = line.trim().split('|')
+                    if (parts.size >= 4 && parts[0] == "FRQ") {
+                        val cpuName = parts[1].trim()
+                        val minRaw = parts[2].trim().toLongOrNull()
+                        val maxRaw = parts[3].trim().toLongOrNull()
+                        val availFreqs = parts.getOrNull(4).orEmpty()
+                            .trim().split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
+                        if (cpuName.matches(Regex("^cpu[0-9]+$")) && minRaw != null && maxRaw != null && minRaw < maxRaw) {
+                            val targetBoost = computeSafeBoostMinFreq(minRaw, maxRaw, config.profile)
+                            val check = GameBoosterSafeguard.validateSafeMinFreq(
+                                requestedMinKhz = targetBoost,
+                                stockMinKhz = minRaw,
+                                stockMaxKhz = maxRaw,
+                                availableFreqs = availFreqs,
+                                thermalDecision = thermalDecision,
+                                safeguardEnabled = safeguardEnabled
+                            )
+                            if (check.allowed && check.value != null && check.value > minRaw) {
+                                saved["cpu_min_freq_$cpuName"] = minRaw.toString()
+                                safeExecRoot(
+                                    "if [ -w /sys/devices/system/cpu/$cpuName/cpufreq/scaling_min_freq ]; then " +
+                                        "echo ${check.value} > /sys/devices/system/cpu/$cpuName/cpufreq/scaling_min_freq; fi"
+                                )
+                                raisedAnyCluster = true
+                                logChange(
+                                    "CPU",
+                                    "$cpuName scaling_min_freq",
+                                    "${minRaw / 1000} MHz",
+                                    "${check.value / 1000} MHz (<= stock max)"
+                                )
+                            } else if (!check.allowed && !raisedAnyCluster) {
+                                logChange("Safeguard", "$cpuName min_freq", "${minRaw / 1000} MHz", check.reason ?: "Blocked", action = "BLOCKED")
+                            }
+                        }
                     }
+                }
+                if (raisedAnyCluster) {
+                    applied += GameBoostMethod.CPU_MIN_FREQ.id
                 }
             }
 
             if (GameBoostMethod.GPU_MIN_FREQ in methods) {
                 val kgslMinPath = "/sys/class/kgsl/kgsl-3d0/devfreq/min_freq"
                 val kgslMaxPath = "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq"
-                val curGpuMin = execRoot("cat $kgslMinPath 2>/dev/null").stdout.trim().toLongOrNull()
-                val curGpuMax = execRoot("cat $kgslMaxPath 2>/dev/null").stdout.trim().toLongOrNull()
+                val kgslAvailPath = "/sys/class/kgsl/kgsl-3d0/devfreq/available_frequencies"
+                val curGpuMin = safeExecRoot("cat $kgslMinPath 2>/dev/null").stdout.trim().toLongOrNull()
+                val curGpuMax = safeExecRoot("cat $kgslMaxPath 2>/dev/null").stdout.trim().toLongOrNull()
+                val gpuAvail = safeExecRoot("cat $kgslAvailPath 2>/dev/null").stdout
+                    .trim().split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
                 if (curGpuMin != null && curGpuMax != null && curGpuMin < curGpuMax) {
-                    val nextGpuMin = computeSafeBoostMinFreq(curGpuMin, curGpuMax, config.profile)
-                    if (nextGpuMin > curGpuMin) {
+                    val requestedGpu = computeSafeBoostMinFreq(curGpuMin, curGpuMax, config.profile)
+                    val check = GameBoosterSafeguard.validateSafeMinFreq(
+                        requestedMinKhz = requestedGpu,
+                        stockMinKhz = curGpuMin,
+                        stockMaxKhz = curGpuMax,
+                        availableFreqs = gpuAvail,
+                        thermalDecision = thermalDecision,
+                        safeguardEnabled = safeguardEnabled
+                    )
+                    if (check.allowed && check.value != null && check.value > curGpuMin) {
                         saved["gpu_min_freq"] = curGpuMin.toString()
-                        execRoot("[ -w $kgslMinPath ] && echo $nextGpuMin > $kgslMinPath")
+                        safeExecRoot("[ -w $kgslMinPath ] && echo ${check.value} > $kgslMinPath")
                         applied += GameBoostMethod.GPU_MIN_FREQ.id
-                        logChange("GPU", "kgsl min_freq", curGpuMin.toString(), "$nextGpuMin (stock max unchanged)")
+                        logChange("GPU", "kgsl min_freq", curGpuMin.toString(), "${check.value} (stock max unchanged)")
+                    } else if (!check.allowed) {
+                        logChange("Safeguard", "kgsl min_freq", curGpuMin.toString(), check.reason ?: "Blocked", action = "BLOCKED")
                     }
                 }
             }
 
             if (GameBoostMethod.GPU_FORCE_RENDER in methods) {
-                val oldProp = execRoot("getprop debug.hwui.renderer 2>/dev/null").stdout.trim()
+                val oldProp = safeExecRoot("getprop debug.hwui.renderer 2>/dev/null").stdout.trim()
                 saved["gpu_hwui_renderer"] = oldProp
-                execRoot("setprop debug.hwui.renderer skiagl 2>/dev/null || true")
+                safeExecRoot("setprop debug.hwui.renderer skiagl 2>/dev/null || true")
                 applied += GameBoostMethod.GPU_FORCE_RENDER.id
                 logChange("GPU", "debug.hwui.renderer", oldProp.ifBlank { "default" }, "skiagl")
             }
 
             if (GameBoostMethod.CPU_AFFINITY in methods && isPackageValid(pkg)) {
-                val pid = execRoot("pidof ${shellSingleQuote(pkg)} 2>/dev/null").stdout.trim().split(" ").firstOrNull().orEmpty()
-                if (pid.isNotEmpty() && pid.all { it.isDigit() }) {
-                    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                    val bigMask = if (cores >= 8) "f0" else if (cores >= 4) "0c" else "0f"
-                    execRoot("taskset -p $bigMask $pid 2>/dev/null || true")
-                    applied += GameBoostMethod.CPU_AFFINITY.id
-                    logChange("CPU", "PID $pid affinity", "all cores", "big mask 0x$bigMask")
+                val pid = safeExecRoot("pidof ${shellSingleQuote(pkg)} 2>/dev/null").stdout.trim().split(" ").firstOrNull().orEmpty()
+                val pidInt = pid.toIntOrNull()
+                if (pid.isNotEmpty() && pidInt != null) {
+                    val cmdline = safeExecRoot("cat /proc/$pid/cmdline 2>/dev/null").stdout
+                    if (!GameBoosterSafeguard.isCriticalProcess(pidInt, cmdline, null)) {
+                        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                        val bigMask = if (cores >= 8) "f0" else if (cores >= 4) "0c" else "0f"
+                        safeExecRoot("taskset -p $bigMask $pid 2>/dev/null || true")
+                        applied += GameBoostMethod.CPU_AFFINITY.id
+                        logChange("CPU", "PID $pid affinity", "all cores", "big mask 0x$bigMask")
+                    }
                 }
             }
 
             if (GameBoostMethod.RAM_LMK_LOCK in methods && isPackageValid(pkg)) {
-                val pid = execRoot("pidof ${shellSingleQuote(pkg)} 2>/dev/null").stdout.trim().split(" ").firstOrNull().orEmpty()
-                if (pid.isNotEmpty() && pid.all { it.isDigit() }) {
-                    val oldAdj = execRoot("cat /proc/$pid/oom_score_adj 2>/dev/null").stdout.trim()
-                    if (oldAdj.isNotEmpty()) {
-                        saved["oom_pid_$pid"] = oldAdj
-                        execRoot("echo -800 > /proc/$pid/oom_score_adj 2>/dev/null || true")
+                val pid = safeExecRoot("pidof ${shellSingleQuote(pkg)} 2>/dev/null").stdout.trim().split(" ").firstOrNull().orEmpty()
+                val pidInt = pid.toIntOrNull()
+                if (pid.isNotEmpty() && pidInt != null) {
+                    val cmdline = safeExecRoot("cat /proc/$pid/cmdline 2>/dev/null").stdout
+                    val oldAdjRaw = safeExecRoot("cat /proc/$pid/oom_score_adj 2>/dev/null").stdout.trim()
+                    val oomCheck = GameBoosterSafeguard.validateOomScoreAdj(
+                        pid = pidInt,
+                        cmdline = cmdline,
+                        currentOomScoreAdj = oldAdjRaw.toIntOrNull(),
+                        desiredOomScoreAdj = -800,
+                        safeguardEnabled = safeguardEnabled
+                    )
+                    if (oldAdjRaw.isNotEmpty() && oomCheck.allowed) {
+                        saved["oom_pid_$pid"] = oldAdjRaw
+                        safeExecRoot("echo ${oomCheck.value} > /proc/$pid/oom_score_adj 2>/dev/null || true")
                         applied += GameBoostMethod.RAM_LMK_LOCK.id
-                        logChange("RAM", "oom_score_adj ($pid)", oldAdj, "-800 (LMK protected)")
+                        logChange("RAM", "oom_score_adj ($pid)", oldAdjRaw, "${oomCheck.value} (LMK protected)")
+                    } else if (!oomCheck.allowed) {
+                        logChange("Safeguard", "oom_score_adj ($pid)", oldAdjRaw, oomCheck.reason ?: "Blocked", action = "BLOCKED")
                     }
                 }
             }
 
             if (GameBoostMethod.NET_FLUSH_DNS in methods) {
-                execRoot("ndc resolver clearnetdns 2>/dev/null || ndc resolver flushdefaultif 2>/dev/null || true")
+                safeExecRoot("ndc resolver clearnetdns 2>/dev/null || ndc resolver flushdefaultif 2>/dev/null || true")
                 applied += GameBoostMethod.NET_FLUSH_DNS.id
                 logChange("Network", "DNS resolver cache", "cached", "flushed")
             }
 
             if (GameBoostMethod.NET_LOW_LATENCY_DNS in methods) {
-                val oldMode = execRoot("settings get global private_dns_mode 2>/dev/null").stdout.trim()
-                val oldSpec = execRoot("settings get global private_dns_specifier 2>/dev/null").stdout.trim()
+                val oldMode = safeExecRoot("settings get global private_dns_mode 2>/dev/null").stdout.trim()
+                val oldSpec = safeExecRoot("settings get global private_dns_specifier 2>/dev/null").stdout.trim()
                 saved["private_dns_mode"] = oldMode
                 saved["private_dns_specifier"] = oldSpec
-                execRoot("settings put global private_dns_mode hostname && settings put global private_dns_specifier one.one.one.one")
+                safeExecRoot("settings put global private_dns_mode hostname && settings put global private_dns_specifier one.one.one.one")
                 applied += GameBoostMethod.NET_LOW_LATENCY_DNS.id
                 logChange("Network", "Private DNS", "$oldMode/$oldSpec", "hostname/one.one.one.one")
             }
 
             if (GameBoostMethod.NET_PAUSE_SYNC in methods) {
-                val oldSync = execRoot("settings get global auto_sync 2>/dev/null").stdout.trim()
+                val oldSync = safeExecRoot("settings get global auto_sync 2>/dev/null").stdout.trim()
                 saved["auto_sync"] = oldSync
-                execRoot("settings put global auto_sync 0 2>/dev/null || true")
+                safeExecRoot("settings put global auto_sync 0 2>/dev/null || true")
                 applied += GameBoostMethod.NET_PAUSE_SYNC.id
                 logChange("Network", "Background auto-sync", oldSync.ifBlank { "1" }, "0 (paused)")
             }
 
             if (GameBoostMethod.THERMAL_GUARD in methods) {
-                val temp = readCurrentTempC(context)
                 applied += GameBoostMethod.THERMAL_GUARD.id
                 logChange(
                     "Thermal",
                     "Maestro Thermal Guard",
-                    temp?.let { String.format("%.1f °C", it) } ?: "monitoring",
-                    "ACTIVE (>45°C Balanced, >48°C Restore)"
+                    liveTemp?.let { String.format("%.1f °C", it) } ?: "monitoring",
+                    if (safeguardEnabled) "ACTIVE (Safeguard ON • Hardware thermal protected)"
+                    else "ACTIVE (Hardware thermal STILL protected)"
                 )
             }
         }
@@ -763,16 +875,17 @@ object GameBoosterEngine {
         // Methods supported on BOTH Root AND non-root Shizuku
         if (isRooted || shizukuReady) {
             if (GameBoostMethod.RAM_KILL_BG in methods) {
-                val safeOwn = shellSingleQuote(context.packageName)
-                val safeTarget = shellSingleQuote(pkg)
+                val ownPkg = context.packageName
+                val launcherPkg = getDefaultLauncherPackage(context)
+                val protectedSet = (GameBoosterSafeguard.PROTECTED_SYSTEM_PACKAGES + setOfNotNull(ownPkg, pkg, launcherPkg))
+                    .joinToString("|") { shellSingleQuote(it) }
                 exec(
                     "for p in \$(pm list packages -3 2>/dev/null | cut -d: -f2); do " +
-                        "if [ \"\$p\" != $safeOwn ] && [ \"\$p\" != $safeTarget ]; then " +
-                        "am kill \"\$p\" 2>/dev/null || true; " +
-                        "fi; done"
+                        "case \"\$p\" in $protectedSet) ;; *) am kill \"\$p\" 2>/dev/null || true ;; esac; " +
+                        "done"
                 )
                 applied += GameBoostMethod.RAM_KILL_BG.id
-                logChange("RAM", "Background 3rd-party apps", "running", "am kill (safe)")
+                logChange("RAM", "Background 3rd-party apps", "running", "am kill (protected system apps skipped)")
             }
 
             if (GameBoostMethod.RAM_DROP_CACHES in methods) {
@@ -953,6 +1066,17 @@ object GameBoosterEngine {
                     )
                     logRestore("CPU", "scaling_governor", gov)
                 }
+            }
+            val perCpuFreqKeys = s.keys.filter { it.matches(Regex("^cpu_min_freq_cpu[0-9]+$")) }
+            if (perCpuFreqKeys.isNotEmpty()) {
+                perCpuFreqKeys.sorted().forEach { key ->
+                    val cpuName = key.removePrefix("cpu_min_freq_")
+                    val minF = s[key].orEmpty()
+                    if (minF.isNotBlank()) {
+                        execRoot("[ -w /sys/devices/system/cpu/$cpuName/cpufreq/scaling_min_freq ] && echo ${shellSingleQuote(minF)} > /sys/devices/system/cpu/$cpuName/cpufreq/scaling_min_freq")
+                    }
+                }
+                logRestore("CPU", "scaling_min_freq (${perCpuFreqKeys.size} cores)", "per-cluster original")
             }
             s["cpu_min_freq"]?.let { minF ->
                 execRoot("[ -w /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq ] && echo ${shellSingleQuote(minF)} > /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq")

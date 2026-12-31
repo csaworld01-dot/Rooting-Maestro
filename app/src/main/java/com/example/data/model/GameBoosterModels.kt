@@ -270,5 +270,7 @@ data class GameBoosterUiState(
     val backgroundApps: List<BackgroundAppInfo> = emptyList(),
     val quickStats: DeviceQuickStats = DeviceQuickStats(),
     val shizukuInstalled: Boolean = false,
-    val hudActive: Boolean = false
+    val hudActive: Boolean = false,
+    val rootModeSafeguardEnabled: Boolean = true,
+    val makeSafeguardEasier: Boolean = false
 )

@@ -240,7 +240,7 @@ fun BiosUnnecessaryLabScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BiosFrameBox(
-            title = "UNNECESSARY FEATURES [LAB v1.3.9.2]",
+            title = "UNNECESSARY FEATURES [LAB v1.3.9.3]",
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(

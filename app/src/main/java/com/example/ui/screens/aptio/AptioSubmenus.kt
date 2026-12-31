@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -36,6 +40,8 @@ internal fun AptioSubmenuContent(
     onUndoAllBoosts: () -> Unit,
     onExportBackup: (BackupScope) -> Unit,
     onImportBackup: () -> Unit,
+    onRequestToggleSafeguard: (Boolean) -> Unit = {},
+    onSetMakeEasier: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     Row(
@@ -257,6 +263,22 @@ internal fun AptioSubmenuContent(
                     lineHeight = 16.sp,
                     color = AptioColors.PureBlack
                 )
+                if (isRooted && !gb.rootModeSafeguardEnabled) {
+                    AptioText(
+                        text = "[WARNING] Root Mode Safeguard is DISABLED! Hardware thermal & critical system guards stay ACTIVE.",
+                        size = 14.sp,
+                        lineHeight = 16.sp,
+                        color = AptioColors.RoyalBlue,
+                        modifier = Modifier.testTag("aptio_gb_safeguard_warning")
+                    )
+                } else if (isRooted) {
+                    AptioText(
+                        text = "Safeguard   : ENABLED (System, thermal & stock max caps)",
+                        size = 14.sp,
+                        lineHeight = 16.sp,
+                        color = AptioColors.PureBlack
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AptioDialogButton(
                         text = "[ Open Booster ]",
@@ -365,10 +387,98 @@ internal fun AptioSubmenuContent(
                 }
             }
         }
+        AptioSubmenu.SAFEGUARD_SETTINGS -> {
+            val safeguardOn = state.gameBooster.rootModeSafeguardEnabled
+            val shortcutOn = state.gameBooster.makeSafeguardEasier
+            var depth by rememberSaveable { mutableIntStateOf(0) } // 0=Safeguard, 1=Game Booster, 2=Root Mode
+            val breadcrumb = when (depth) {
+                0 -> "Settings > Safeguard"
+                1 -> "Settings > Safeguard > Game Booster"
+                else -> "Settings > Safeguard > Game Booster > Root Mode"
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AptioText(
+                    text = breadcrumb,
+                    size = 14.sp,
+                    color = AptioColors.RoyalBlue
+                )
+                if (!safeguardOn) {
+                    AptioText(
+                        text = "[WARNING] Root Mode Safeguard is DISABLED. Hardware thermal & critical system protections remain ACTIVE.",
+                        size = 13.sp,
+                        lineHeight = 15.sp,
+                        color = AptioColors.PureBlack,
+                        modifier = Modifier.testTag("aptio_safeguard_warning")
+                    )
+                }
+                when (depth) {
+                    0 -> {
+                        AptioDialogButton(
+                            text = if (safeguardOn) "[ Game Booster (ON) ]" else "[ Game Booster (WARN!) ]",
+                            focused = true,
+                            tag = "aptio_sg_open_gb",
+                            onClick = { depth = 1 }
+                        )
+                    }
+                    1 -> {
+                        AptioDialogButton(
+                            text = if (safeguardOn) "[ Root Mode (SAFE) ]" else "[ Root Mode (WARN!) ]",
+                            focused = true,
+                            tag = "aptio_sg_open_root",
+                            onClick = { depth = 2 }
+                        )
+                        AptioDialogButton(
+                            text = "[ < Back to Safeguard ]",
+                            focused = false,
+                            tag = "aptio_sg_back_0",
+                            onClick = { depth = 0 }
+                        )
+                    }
+                    else -> {
+                        AptioDialogButton(
+                            text = if (safeguardOn) "[ Safeguard: ENABLED ]" else "[ Safeguard: DISABLED ]",
+                            focused = true,
+                            tag = "aptio_sg_toggle_root",
+                            onClick = { onRequestToggleSafeguard(!safeguardOn) }
+                        )
+                        AptioText(
+                            text = "Protects critical processes, CPU/GPU stock max limits, thermal trip points, and game oom_score_adj.",
+                            size = 13.sp,
+                            lineHeight = 15.sp,
+                            color = AptioColors.DarkGrey
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        AptioText(
+                            text = "--- Totally Unrelated ---",
+                            size = 14.sp,
+                            color = AptioColors.RoyalBlue
+                        )
+                        AptioDialogButton(
+                            text = if (shortcutOn) "[ Make it easier: ON ]" else "[ Make it easier: OFF ]",
+                            focused = false,
+                            tag = "aptio_sg_toggle_make_easier",
+                            onClick = { onSetMakeEasier(!shortcutOn) }
+                        )
+                        AptioText(
+                            text = "Exposes Root Mode Safeguard directly on the Security tab.",
+                            size = 13.sp,
+                            lineHeight = 15.sp,
+                            color = AptioColors.DarkGrey
+                        )
+                        AptioDialogButton(
+                            text = "[ < Back to Game Booster ]",
+                            focused = false,
+                            tag = "aptio_sg_back_1",
+                            onClick = { depth = 1 }
+                        )
+                    }
+                }
+            }
+        }
         AptioSubmenu.GENERAL_HELP -> {
             AptioText(
                 text = """
-                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9.2
+                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9.3
 
                     - Tap top tabs (Main, Advanced, Boot, Security, Save & Exit) or use < / > keys to switch screens.
                     - Use ^ / v to move the blue selection bar across rows. Live descriptions update on the right pane.

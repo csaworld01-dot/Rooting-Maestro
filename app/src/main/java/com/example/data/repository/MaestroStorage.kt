@@ -29,7 +29,7 @@ data class StorageMigrationResult(
 }
 
 /**
- * Centralized external storage manager for Rooting Maestro v1.3.9.2.
+ * Centralized external storage manager for Rooting Maestro v1.3.9.3.
  *
  * All external output goes to:
  * `/storage/emulated/0/Android/media/com.aistudio.rootingmaestro.xkmvqp/`

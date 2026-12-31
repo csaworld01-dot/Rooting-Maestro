@@ -34,6 +34,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -59,8 +63,52 @@ fun MaterialHelpScreen(
     onImportBackup: () -> Unit = {},
     onViewLastRestoreReport: () -> Unit = {},
     onDismissRestoreReport: () -> Unit = {},
+    onSetRootSafeguardEnabled: (Boolean) -> Unit = {},
+    onSetMakeSafeguardEasier: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var navStep by rememberSaveable { mutableStateOf(SafeguardNavStep.ROOT) }
+    var showDisableConfirm by rememberSaveable { mutableStateOf(false) }
+    val safeguardEnabled = state.gameBooster.rootModeSafeguardEnabled
+    val makeItEasier = state.gameBooster.makeSafeguardEasier
+
+    val handleSafeguardToggleRequest: (Boolean) -> Unit = { desired ->
+        if (desired) {
+            onSetRootSafeguardEnabled(true)
+        } else {
+            showDisableConfirm = true
+        }
+    }
+
+    if (showDisableConfirm) {
+        DisableSafeguardConfirmDialog(
+            onKeepEnabled = { showDisableConfirm = false },
+            onConfirmDisable = {
+                showDisableConfirm = false
+                onSetRootSafeguardEnabled(false)
+            }
+        )
+    }
+
+    if (navStep != SafeguardNavStep.ROOT) {
+        MaterialSafeguardNestedView(
+            step = navStep,
+            safeguardEnabled = safeguardEnabled,
+            makeItEasier = makeItEasier,
+            onBack = {
+                navStep = when (navStep) {
+                    SafeguardNavStep.ROOT_MODE -> SafeguardNavStep.GAME_BOOSTER
+                    SafeguardNavStep.GAME_BOOSTER -> SafeguardNavStep.SAFEGUARD
+                    SafeguardNavStep.SAFEGUARD, SafeguardNavStep.ROOT -> SafeguardNavStep.ROOT
+                }
+            },
+            onNavigate = { navStep = it },
+            onRequestToggleSafeguard = handleSafeguardToggleRequest,
+            onToggleMakeEasier = onSetMakeSafeguardEasier,
+            modifier = modifier
+        )
+        return
+    }
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -213,6 +261,71 @@ fun MaterialHelpScreen(
                 }
             }
 
+            // Safeguard Settings Entry (and optional synchronized shortcut when Make it easier is ON)
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(
+                        1.dp,
+                        if (safeguardEnabled) MaterialTheme.colorScheme.outlineVariant
+                        else MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier.testTag("settings_safeguard_card")
+                ) {
+                    Column {
+                        SafeguardNavRow(
+                            icon = Icons.Filled.Shield,
+                            title = "Safeguard",
+                            subtitle = if (safeguardEnabled) "Game Booster Root Mode protections active" else "Warning: Root Mode Safeguard is disabled",
+                            badge = if (safeguardEnabled) "ON" else "OFF",
+                            isWarning = !safeguardEnabled,
+                            onClick = { navStep = SafeguardNavStep.SAFEGUARD },
+                            modifier = Modifier.testTag("settings_open_safeguard")
+                        )
+                        if (makeItEasier) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    .testTag("settings_shortcut_safeguard_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp)
+                                ) {
+                                    Text(
+                                        text = "Root Mode Safeguard",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Shortcut synced with Safeguard → Game Booster → Root Mode",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (safeguardEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Switch(
+                                    checked = safeguardEnabled,
+                                    onCheckedChange = handleSafeguardToggleRequest,
+                                    modifier = Modifier.testTag("settings_shortcut_safeguard_switch")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!safeguardEnabled) {
+                item {
+                    SafeguardDisabledWarningBanner(compact = true)
+                }
+            }
+
             // Survive-Uninstall Backup System
             item {
                 BackupSettingsCard(
@@ -243,13 +356,33 @@ fun MaterialHelpScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Rooting Maestro v1.3.9.2 (Build ${com.example.BuildConfig.VERSION_CODE})",
+                            text = "Rooting Maestro v1.3.9.3 (Build ${com.example.BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
-                            text = "v1.3.9.2 — What's New",
+                            text = "v1.3.9.3 — What's New",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "• Added Root Mode Game Booster Safeguard at Settings → Safeguard → Game Booster → Root Mode → Safeguard (enabled by default).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Enforced multi-cluster CPU/GPU safe frequency caps, thermal trip-point protection, critical system process guards, oom_score_adj validation, and app-switch auto-restore.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Added Totally Unrelated → Make it easier shortcut toggle synced to the same Safeguard preference.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "v1.3.9.2",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )

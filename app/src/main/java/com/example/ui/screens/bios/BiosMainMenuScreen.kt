@@ -177,6 +177,17 @@ fun BiosMainMenuScreen(
             rightTag = if (state.backupState.shouldShowSevenDayReminder()) "7D DUE" else "BACKUP",
             helpText = "Export/Import .maestro-backup.zip in Downloads/MaestroBackup (modules, settings, checklist, SU policy, Game Booster profiles, File Manager prefs, Lab). Auto-backup keeps last 3.",
             testTag = "bios_menu_backup_system"
+        ),
+        BiosMenuEntry(
+            index = 16,
+            title = "Settings [SAFEGUARD]",
+            rightTag = when {
+                !state.gameBooster.rootModeSafeguardEnabled -> "WARN!"
+                state.gameBooster.makeSafeguardEasier -> "QUICK"
+                else -> "SAFE"
+            },
+            helpText = "Settings -> Safeguard -> Game Booster -> Root Mode -> Safeguard, plus Totally Unrelated -> Make it easier shortcut.",
+            testTag = "bios_menu_safeguard_settings"
         )
     )
 
@@ -201,6 +212,7 @@ fun BiosMainMenuScreen(
             13 -> onSwitchDesign(UiDesignMode.APTIO_BIOS)
             14 -> onNavigate(BiosScreen.GAME_BOOSTER)
             15 -> onNavigate(BiosScreen.BACKUP_SYSTEM)
+            16 -> onNavigate(BiosScreen.SAFEGUARD_SETTINGS)
         }
     }
 
@@ -416,7 +428,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.9.2",
+            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.3.9.3",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)

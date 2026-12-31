@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Rooting Maestro v1.3.9.2 — Standalone SU Takeover Bootstrap Script
+# Rooting Maestro v1.3.9.3 — Standalone SU Takeover Bootstrap Script
 # Compatible with Android 7.0/7.1.2+ (API 24/25+) across ARM and Android-x86 / PrimeOS.
 # 1. Sets up /data/adb/maestro/{bin,modules,logs,prompts,backups}
 # 2. Saves Rooting Maestro manager UID and secret prompt token
@@ -137,7 +137,7 @@ fi
 mkdir -p /data/adb/post-fs-data.d /data/adb/service.d 2>/dev/null || true
 cat > /data/adb/post-fs-data.d/00-maestro-takeover.sh << 'EOF'
 #!/system/bin/sh
-# Rooting Maestro v1.3.9.2 — Early boot SU takeover hook
+# Rooting Maestro v1.3.9.3 — Early boot SU takeover hook
 # Handles /sbin/su, /system/xbin/su, /system/bin/su, and read-only system.sfs.
 MAESTRO_HOME="/data/adb/maestro"
 MAESTRO_SU="$MAESTRO_HOME/bin/maestro-su"

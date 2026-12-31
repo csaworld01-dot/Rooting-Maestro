@@ -1038,7 +1038,7 @@ object SurviveUninstallBackupEngine {
         }
         return BackupManifest(
             formatVersion = o.getInt("formatVersion"),
-            appVersion = o.optString("appVersion", "1.3.9.2"),
+            appVersion = o.optString("appVersion", "1.3.9.3"),
             scope = BackupScope.fromId(o.optString("scope")),
             createdAtMs = o.optLong("createdAtMs", 0L),
             isAutoBackup = o.optBoolean("isAutoBackup", false),

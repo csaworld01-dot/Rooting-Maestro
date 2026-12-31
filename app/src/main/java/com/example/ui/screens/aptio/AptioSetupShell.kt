@@ -170,6 +170,21 @@ fun AptioSetupShell(
                 activeSubmenu = AptioSubmenu.GAME_BOOSTER
             }
             AptioRowAction.OPEN_BACKUP_RESTORE -> activeSubmenu = AptioSubmenu.BACKUP_RESTORE
+            AptioRowAction.OPEN_SAFEGUARD_SETTINGS -> activeSubmenu = AptioSubmenu.SAFEGUARD_SETTINGS
+            AptioRowAction.TOGGLE_ROOT_SAFEGUARD -> {
+                if (state.gameBooster.rootModeSafeguardEnabled) {
+                    dialogFocusYes = false
+                    activeDialog = AptioDialogType.DISABLE_ROOT_SAFEGUARD
+                } else {
+                    viewModel.setRootModeSafeguardEnabled(true)
+                    statusNotice = "Root Mode Safeguard ENABLED."
+                }
+            }
+            AptioRowAction.TOGGLE_MAKE_EASIER -> {
+                val next = !state.gameBooster.makeSafeguardEasier
+                viewModel.setMakeSafeguardEasier(next)
+                statusNotice = "Make it easier set to [${if (next) "ON" else "OFF"}]."
+            }
             AptioRowAction.OPEN_BOOT_IMAGE_PICKER -> onPickImageFile()
             AptioRowAction.OPEN_MODULE_ZIP_PICKER -> onPickModuleZip()
             AptioRowAction.OPEN_GUIDE_STEPS -> activeSubmenu = AptioSubmenu.GUIDE_STEPS
@@ -217,6 +232,10 @@ fun AptioSetupShell(
             }
             AptioDialogType.RERUN_WIZARD -> {
                 viewModel.reopenSetupWizard()
+            }
+            AptioDialogType.DISABLE_ROOT_SAFEGUARD -> {
+                viewModel.setRootModeSafeguardEnabled(false)
+                statusNotice = "WARNING: Root Mode Safeguard DISABLED."
             }
         }
     }
@@ -297,6 +316,19 @@ fun AptioSetupShell(
             onUndoAllBoosts = { viewModel.undoAllBoosts() },
             onExportBackup = { viewModel.exportBackup(it) },
             onImportBackup = onPickBackupZip,
+            onRequestToggleSafeguard = { desired ->
+                if (desired) {
+                    viewModel.setRootModeSafeguardEnabled(true)
+                    statusNotice = "Root Mode Safeguard ENABLED."
+                } else {
+                    dialogFocusYes = false
+                    activeDialog = AptioDialogType.DISABLE_ROOT_SAFEGUARD
+                }
+            },
+            onSetMakeEasier = { enabled ->
+                viewModel.setMakeSafeguardEasier(enabled)
+                statusNotice = "Make it easier set to [${if (enabled) "ON" else "OFF"}]."
+            },
             onSubmenuBack = { activeSubmenu = null }
         )
 
@@ -353,6 +385,8 @@ private data class AptioShellCallbacks(
     val onUndoAllBoosts: () -> Unit,
     val onExportBackup: (BackupScope) -> Unit,
     val onImportBackup: () -> Unit,
+    val onRequestToggleSafeguard: (Boolean) -> Unit,
+    val onSetMakeEasier: (Boolean) -> Unit,
     val onSubmenuBack: () -> Unit
 )
 
@@ -397,6 +431,8 @@ private fun AptioSplitBody(
                         onUndoAllBoosts = callbacks.onUndoAllBoosts,
                         onExportBackup = callbacks.onExportBackup,
                         onImportBackup = callbacks.onImportBackup,
+                        onRequestToggleSafeguard = callbacks.onRequestToggleSafeguard,
+                        onSetMakeEasier = callbacks.onSetMakeEasier,
                         onBack = callbacks.onSubmenuBack
                     )
                 } else {

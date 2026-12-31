@@ -30,7 +30,7 @@ object DeviceAwareGuideEngine {
 
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 10000
-    private const val USER_AGENT = "RootingMaestro/1.3.9.2"
+    private const val USER_AGENT = "RootingMaestro/1.3.9.3"
 
     fun tailorSteps(
         report: DeviceReadinessReport?,

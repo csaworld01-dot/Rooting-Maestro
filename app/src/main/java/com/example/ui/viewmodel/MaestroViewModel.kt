@@ -342,7 +342,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             tier = GameBoosterEngine.detectTier(
                                 isRooted = state.rootAccess.status == RootStatusLevel.GRANTED,
                                 shizukuReady = state.shizukuState.isReady
-                            )
+                            ),
+                            rootModeSafeguardEnabled = stored.gbRootModeSafeguardEnabled,
+                            makeSafeguardEasier = stored.gbMakeSafeguardEasier
                         )
                     ).also {
                         AndroidApiCompatEngine.setRuntimeCapOverride(stored.apiCapOverride)
@@ -2337,6 +2339,39 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setRootModeSafeguardEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                gameBooster = it.gameBooster.copy(
+                    rootModeSafeguardEnabled = enabled
+                )
+            )
+        }
+        viewModelScope.launch {
+            preferences.setRootModeSafeguardEnabled(enabled)
+            val msg = if (enabled) {
+                "Root Mode Safeguard enabled."
+            } else {
+                "WARNING: Root Mode Safeguard disabled. Hardware thermal & critical system guards stay active."
+            }
+            _events.emit(MaestroUiEvent.ShowMessage(msg))
+        }
+    }
+
+    fun setMakeSafeguardEasier(enabled: Boolean) {
+        // Intentionally updates ONLY the shortcut visibility flag — never alters rootModeSafeguardEnabled.
+        _uiState.update {
+            it.copy(
+                gameBooster = it.gameBooster.copy(
+                    makeSafeguardEasier = enabled
+                )
+            )
+        }
+        viewModelScope.launch {
+            preferences.setMakeSafeguardEasier(enabled)
+        }
+    }
+
     fun clearGameBoosterCache() {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
@@ -2510,6 +2545,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 shizukuReady = shizukuReady,
                 backendLabel = backendLabel,
                 settings = settings,
+                safeguardEnabled = state.gameBooster.rootModeSafeguardEnabled,
                 execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
                 execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) }
             )
@@ -2664,8 +2700,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     ThermalGuardDecision.KEEP -> Unit
                 }
 
-                // 2. Game process detection -> post-launch PID tweaks & safe auto-restore on exit
-                val running: Boolean = if (isRooted || shizukuReady) {
+                // 2. Game exit / app switch detection -> post-launch PID tweaks & auto-restore
+                val fgCheck = GameBoosterEngine.isForegroundPackageViaUsageStats(getApplication(), snapshot.packageName)
+                val procRunning: Boolean = if (isRooted || shizukuReady) {
                     GameBoosterEngine.isGameProcessRunning(
                         packageName = snapshot.packageName,
                         isRooted = isRooted,
@@ -2675,12 +2712,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         execShizuku = execShizuku
                     )
                 } else {
-                    // No-Root mode: use UsageStatsManager if granted, otherwise keep session alive safely.
-                    val fg = GameBoosterEngine.isForegroundPackageViaUsageStats(getApplication(), snapshot.packageName)
-                    fg ?: true
+                    fgCheck ?: true
                 }
-                val hasUsageCheck = !isRooted && !shizukuReady &&
-                    GameBoosterEngine.hasUsageStatsPermission(getApplication())
+                val switchedAway = fgCheck == false
+                val running = procRunning && !switchedAway
+                val hasUsageCheck = GameBoosterEngine.hasUsageStatsPermission(getApplication())
 
                 if (running && (isRooted || shizukuReady || hasUsageCheck)) {
                     seenRunning = true
@@ -2691,6 +2727,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             snapshot = currentActive,
                             requestedMethods = requestedMethods,
                             isRooted = true,
+                            safeguardEnabled = stateNow.gameBooster.rootModeSafeguardEnabled,
                             execRoot = execRoot
                         )
                         if (tweakLogs.isNotEmpty()) {
@@ -2704,7 +2741,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 } else if (seenRunning && (isRooted || shizukuReady || hasUsageCheck)) {
                     missedAfterRunning++
                     if (missedAfterRunning >= 2) {
-                        undoAllBoosts(reason = "Game closed")
+                        val restoreReason = if (switchedAway) "Switched apps" else "Game closed"
+                        undoAllBoosts(reason = restoreReason)
                         break
                     }
                 } else if (!warnedNoPid && elapsedChecks >= 4) {
@@ -3152,7 +3190,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val bundle = BackupBundle(
             manifest = BackupManifest(
                 formatVersion = SurviveUninstallBackupEngine.BACKUP_FORMAT_VERSION,
-                appVersion = "1.3.9.2",
+                appVersion = "1.3.9.3",
                 scope = scope,
                 createdAtMs = System.currentTimeMillis(),
                 isAutoBackup = isAutoBackup

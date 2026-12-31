@@ -82,7 +82,7 @@ data class BackupSuPolicyEntry(
 
 data class BackupManifest(
     val formatVersion: Int = 1,
-    val appVersion: String = "1.3.9.2",
+    val appVersion: String = "1.3.9.3",
     val scope: BackupScope = BackupScope.ALL,
     val createdAtMs: Long = 0L,
     val isAutoBackup: Boolean = false,

@@ -83,6 +83,23 @@ fun BiosGameBoosterScreen(
                     style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
                     color = if (isRooted) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
                 )
+                if (tier == com.example.data.model.GameBoosterTier.ROOT) {
+                    if (!gb.rootModeSafeguardEnabled) {
+                        Text(
+                            text = "WARNING: ROOT MODE SAFEGUARD DISABLED! Hardware thermal & critical system guards stay ON.",
+                            style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
+                            color = AwardBiosColors.VgaBrightRed,
+                            modifier = Modifier.testTag("bios_gb_safeguard_warning")
+                        )
+                    } else {
+                        Text(
+                            text = "SAFEGUARD: ENABLED (Thermal, system & stock max caps active)",
+                            style = BiosTextStyles.BodyCompact,
+                            color = AwardBiosColors.VgaGreen,
+                            modifier = Modifier.testTag("bios_gb_safeguard_on")
+                        )
+                    }
+                }
                 Text(
                     text = "THERMAL: ${gb.currentTempC?.let { String.format(Locale.US, "%.1f C", it) } ?: "N/A"}  " +
                         "[${when (gb.thermalDecision) {

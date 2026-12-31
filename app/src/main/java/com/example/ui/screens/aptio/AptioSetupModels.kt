@@ -35,6 +35,7 @@ enum class AptioSubmenu(val title: String) {
     SAFETY_NOTICES("Safety & Recovery Notices"),
     GAME_BOOSTER("Built-in Game Booster"),
     BACKUP_RESTORE("Survive-Uninstall Backup"),
+    SAFEGUARD_SETTINGS("Settings > Safeguard"),
     GENERAL_HELP("Aptio General Help (F1)")
 }
 
@@ -43,7 +44,12 @@ enum class AptioDialogType(val prompt: String, val confirmLabel: String = "Yes",
     DISCARD_AND_EXIT("Discard changes and exit?"),
     LOAD_DEFAULTS("Load Optimized Defaults?"),
     RESET_GUIDE("Reset all guide progress?"),
-    RERUN_WIZARD("Re-run first-run Setup Wizard?")
+    RERUN_WIZARD("Re-run first-run Setup Wizard?"),
+    DISABLE_ROOT_SAFEGUARD(
+        prompt = "Disable Root Mode Safeguard? Extra CPU/GPU/LMK checks will be relaxed. Hardware thermal & critical system guards stay ON.",
+        confirmLabel = "Disable",
+        cancelLabel = "Keep ON"
+    )
 }
 
 enum class AptioRowAction {
@@ -65,6 +71,9 @@ enum class AptioRowAction {
     OPEN_FILE_MANAGER,
     OPEN_GAME_BOOSTER,
     OPEN_BACKUP_RESTORE,
+    OPEN_SAFEGUARD_SETTINGS,
+    TOGGLE_ROOT_SAFEGUARD,
+    TOGGLE_MAKE_EASIER,
     OPEN_BOOT_IMAGE_PICKER,
     OPEN_MODULE_ZIP_PICKER,
     OPEN_GUIDE_STEPS,
@@ -108,7 +117,7 @@ object AptioMenuBuilder {
         val r = state.rootAccess
         return when (tab) {
             AptioTab.MAIN -> listOf(
-                AptioHeaderPair("BIOS Version", "1.3.9.2"),
+                AptioHeaderPair("BIOS Version", "1.3.9.3"),
                 AptioHeaderPair("Build Patch", d?.securityPatch?.ifBlank { "Unavailable" } ?: "Unavailable"),
                 AptioHeaderPair("Processor", d?.let { "${it.hardware.ifBlank { it.model }} (${it.primaryAbi})" } ?: "Unavailable"),
                 AptioHeaderPair("Total Memory", d?.let { "${it.totalRamMb} MB" } ?: "Unavailable"),
@@ -130,7 +139,8 @@ object AptioMenuBuilder {
                 AptioHeaderPair("SELinux Mode", r.selinuxMode.ifBlank { "Restricted" }),
                 AptioHeaderPair("Build Tags", d?.let { "${it.buildType} / ${it.buildTags}" } ?: "Unavailable"),
                 AptioHeaderPair("maestro-su", if (r.maestroDaemonOnline) "Daemon Online" else "Not Active"),
-                AptioHeaderPair("Takeover", if (r.takeoverActive) "ACTIVE" else "Inactive")
+                AptioHeaderPair("Takeover", if (r.takeoverActive) "ACTIVE" else "Inactive"),
+                AptioHeaderPair("GB Safeguard", if (state.gameBooster.rootModeSafeguardEnabled) "ENABLED" else "DISABLED!")
             )
             AptioTab.SAVE_EXIT -> listOf(
                 AptioHeaderPair("Active Mode", state.designMode.displayName),
@@ -307,45 +317,76 @@ object AptioMenuBuilder {
             )
         )
 
-        AptioTab.SECURITY -> listOf(
-            AptioMenuItem(
-                id = "sec_selinux",
-                label = "SELinux Enforcement",
-                valueText = "[${state.rootAccess.selinuxMode.ifBlank { "Restricted" }}]",
-                helpText = "Read-only SELinux status reported by the device kernel. Re-probes root state on selection.",
-                action = AptioRowAction.REFRESH_ROOT
-            ),
-            AptioMenuItem(
-                id = "sec_policies",
-                label = "Superuser App Policies",
-                valueText = "[${state.superuserPolicies.size} apps]",
-                isSubmenu = true,
-                helpText = "Inspect saved Superuser allow/deny policies managed by Rooting Maestro.",
-                action = AptioRowAction.OPEN_SUPERUSER_POLICIES
-            ),
-            AptioMenuItem(
-                id = "sec_notices",
-                label = "Safety & Recovery Notices",
-                isSubmenu = true,
-                helpText = "Read critical bootloader unlock, dm-verity, data-wipe, and brick recovery warnings.",
-                action = AptioRowAction.OPEN_SAFETY_NOTICES
-            ),
-            AptioMenuItem(
-                id = "sec_file_enc",
-                label = "File Encryption Engine",
-                valueText = "[AES-256-GCM]",
-                isSubmenu = true,
-                helpText = "Integrated inside existing File Manager: AES-256-GCM, ChaCha20-Poly1305, AES-256-CBC+HMAC with PBKDF2 120k iterations. Opens File Manager.",
-                action = AptioRowAction.OPEN_FILE_MANAGER
-            ),
-            AptioMenuItem(
-                id = "sec_reset_guide",
-                label = "Reset Guide Progress",
-                valueText = "[Clear]",
-                helpText = "Clears completed checkmarks in the 8-Step Rooting Guide. Prompts for confirmation before proceeding.",
-                action = AptioRowAction.PROMPT_RESET_GUIDE
+        AptioTab.SECURITY -> buildList {
+            add(
+                AptioMenuItem(
+                    id = "sec_safeguard",
+                    label = "Safeguard",
+                    valueText = if (state.gameBooster.rootModeSafeguardEnabled) "[ON]" else "[WARN!]",
+                    isSubmenu = true,
+                    helpText = "Navigate Settings -> Safeguard -> Game Booster -> Root Mode -> Safeguard, plus Totally Unrelated -> Make it easier shortcut.",
+                    action = AptioRowAction.OPEN_SAFEGUARD_SETTINGS
+                )
             )
-        )
+            if (state.gameBooster.makeSafeguardEasier) {
+                add(
+                    AptioMenuItem(
+                        id = "sec_safeguard_shortcut",
+                        label = "Root Mode Safeguard",
+                        valueText = if (state.gameBooster.rootModeSafeguardEnabled) "[Enabled]" else "[Disabled!]",
+                        helpText = "Shortcut enabled by Totally Unrelated -> Make it easier. Controls the exact same Root Mode Safeguard preference.",
+                        action = AptioRowAction.TOGGLE_ROOT_SAFEGUARD
+                    )
+                )
+            }
+            add(
+                AptioMenuItem(
+                    id = "sec_selinux",
+                    label = "SELinux Enforcement",
+                    valueText = "[${state.rootAccess.selinuxMode.ifBlank { "Restricted" }}]",
+                    helpText = "Read-only SELinux status reported by the device kernel. Re-probes root state on selection.",
+                    action = AptioRowAction.REFRESH_ROOT
+                )
+            )
+            add(
+                AptioMenuItem(
+                    id = "sec_policies",
+                    label = "Superuser App Policies",
+                    valueText = "[${state.superuserPolicies.size} apps]",
+                    isSubmenu = true,
+                    helpText = "Inspect saved Superuser allow/deny policies managed by Rooting Maestro.",
+                    action = AptioRowAction.OPEN_SUPERUSER_POLICIES
+                )
+            )
+            add(
+                AptioMenuItem(
+                    id = "sec_notices",
+                    label = "Safety & Recovery Notices",
+                    isSubmenu = true,
+                    helpText = "Read critical bootloader unlock, dm-verity, data-wipe, and brick recovery warnings.",
+                    action = AptioRowAction.OPEN_SAFETY_NOTICES
+                )
+            )
+            add(
+                AptioMenuItem(
+                    id = "sec_file_enc",
+                    label = "File Encryption Engine",
+                    valueText = "[AES-256-GCM]",
+                    isSubmenu = true,
+                    helpText = "Integrated inside existing File Manager: AES-256-GCM, ChaCha20-Poly1305, AES-256-CBC+HMAC with PBKDF2 120k iterations. Opens File Manager.",
+                    action = AptioRowAction.OPEN_FILE_MANAGER
+                )
+            )
+            add(
+                AptioMenuItem(
+                    id = "sec_reset_guide",
+                    label = "Reset Guide Progress",
+                    valueText = "[Clear]",
+                    helpText = "Clears completed checkmarks in the 8-Step Rooting Guide. Prompts for confirmation before proceeding.",
+                    action = AptioRowAction.PROMPT_RESET_GUIDE
+                )
+            )
+        }
 
         AptioTab.SAVE_EXIT -> listOf(
             AptioMenuItem(
