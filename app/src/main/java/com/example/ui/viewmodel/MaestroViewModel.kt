@@ -1743,53 +1743,70 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
         _uiState.update { it.copy(shellRunning = true) }
         viewModelScope.launch {
-            val entry = if (resolvedBackend == ShellExecutionBackend.SHIZUKU) {
-                val startMs = System.currentTimeMillis()
-                val out = shizukuShellManager.execute(trimmed, timeoutSec = 20L)
-                val dur = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-                ShellHistoryEntry(
-                    id = System.nanoTime(),
-                    command = trimmed,
-                    asRoot = shizuku.isRootBacked,
-                    exitCode = out.exitCode,
-                    stdout = out.stdout.trimEnd(),
-                    stderr = out.stderr.trimEnd(),
-                    durationMs = dur,
-                    backendLabel = if (shizuku.isRootBacked) "SHIZUKU (ROOT)" else "SHIZUKU"
-                )
-            } else {
-                val useRoot = resolvedBackend == ShellExecutionBackend.ROOT
-                val base = rootShellManager.executeCommand(
-                    command = trimmed,
-                    asRoot = useRoot,
-                    suPath = access.suPathFound,
-                    legacySuEnabled = stateNow.legacySuEnabled
-                )
-                base.copy(backendLabel = if (useRoot) "ROOT" else "SH")
-            }
-            _uiState.update { state ->
-                val updatedSession = if (trimmed == "id" || trimmed.startsWith("id ")) {
-                    val parsedUid = Regex("""uid=(\d+)""").find(entry.stdout)?.groupValues?.get(1)?.toIntOrNull()
-                    val level = when {
-                        entry.exitCode == 0 && parsedUid == 0 -> VerifiedPrivilegeLevel.ROOT
-                        entry.exitCode == 0 && resolvedBackend == ShellExecutionBackend.SHIZUKU && parsedUid == 2000 ->
-                            VerifiedPrivilegeLevel.SHIZUKU
-                        else -> VerifiedPrivilegeLevel.NON_ROOT
+            try {
+                val entry = try {
+                    if (resolvedBackend == ShellExecutionBackend.SHIZUKU) {
+                        val startMs = System.currentTimeMillis()
+                        val out = shizukuShellManager.execute(trimmed, timeoutSec = 20L)
+                        val dur = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                        ShellHistoryEntry(
+                            id = System.nanoTime(),
+                            command = trimmed,
+                            asRoot = shizuku.isRootBacked,
+                            exitCode = out.exitCode,
+                            stdout = out.stdout.trimEnd(),
+                            stderr = out.stderr.trimEnd(),
+                            durationMs = dur,
+                            backendLabel = if (shizuku.isRootBacked) "SHIZUKU (ROOT)" else "SHIZUKU"
+                        )
+                    } else {
+                        val useRoot = resolvedBackend == ShellExecutionBackend.ROOT
+                        val base = rootShellManager.executeCommand(
+                            command = trimmed,
+                            asRoot = useRoot,
+                            suPath = access.suPathFound,
+                            legacySuEnabled = stateNow.legacySuEnabled
+                        )
+                        base.copy(backendLabel = if (useRoot) "ROOT" else "SH")
                     }
-                    VerifiedShellSession(
-                        level = level,
-                        uid = parsedUid,
-                        idOutput = entry.stdout.take(120),
-                        backendUsed = resolvedBackend,
-                        verifiedAtMs = System.currentTimeMillis(),
-                        note = "Verified from latest 'id' command."
+                } catch (e: Exception) {
+                    ShellHistoryEntry(
+                        id = System.nanoTime(),
+                        command = trimmed,
+                        asRoot = resolvedBackend == ShellExecutionBackend.ROOT,
+                        exitCode = -1,
+                        stdout = "",
+                        stderr = e.message ?: "Command failed unexpectedly.",
+                        durationMs = 1L,
+                        backendLabel = resolvedBackend.name
                     )
-                } else state.verifiedShellSession
-                state.copy(
-                    shellRunning = false,
-                    shellHistory = (listOf(entry) + state.shellHistory).take(25),
-                    verifiedShellSession = updatedSession
-                )
+                }
+                _uiState.update { state ->
+                    val updatedSession = if (trimmed == "id" || trimmed.startsWith("id ")) {
+                        val parsedUid = Regex("""uid=(\d+)""").find(entry.stdout)?.groupValues?.get(1)?.toIntOrNull()
+                        val level = when {
+                            entry.exitCode == 0 && parsedUid == 0 -> VerifiedPrivilegeLevel.ROOT
+                            entry.exitCode == 0 && resolvedBackend == ShellExecutionBackend.SHIZUKU && parsedUid == 2000 ->
+                                VerifiedPrivilegeLevel.SHIZUKU
+                            else -> VerifiedPrivilegeLevel.NON_ROOT
+                        }
+                        VerifiedShellSession(
+                            level = level,
+                            uid = parsedUid,
+                            idOutput = entry.stdout.take(120),
+                            backendUsed = resolvedBackend,
+                            verifiedAtMs = System.currentTimeMillis(),
+                            note = "Verified from latest 'id' command."
+                        )
+                    } else state.verifiedShellSession
+                    state.copy(
+                        shellRunning = false,
+                        shellHistory = (listOf(entry) + state.shellHistory).take(25),
+                        verifiedShellSession = updatedSession
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(shellRunning = false) }
             }
         }
     }
@@ -2368,7 +2385,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             }
 
             launchTargetApp(app.packageName)
-            startGameBoostMonitor(result.snapshot)
+            startGameBoostMonitor(result.snapshot, GameBoosterEngine.effectiveMethods(config.profile, config.customMethods, isRooted))
         }
     }
 
@@ -2383,17 +2400,23 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun startGameBoostMonitor(snapshot: BoostRestoreSnapshot) {
+    private fun startGameBoostMonitor(
+        snapshot: BoostRestoreSnapshot,
+        requestedMethods: Set<com.example.data.model.GameBoostMethod> = emptySet()
+    ) {
         gameBoostMonitorJob?.cancel()
         gameBoostMonitorJob = viewModelScope.launch(Dispatchers.IO) {
             var seenRunning = false
+            var missedAfterRunning = 0
             var throttledOnce = false
+            var postLaunchApplied = false
+            var warnedNoPid = false
             var elapsedChecks = 0
             // Grace period for app process to start
             delay(5_000L)
             while (isActive) {
                 val stateNow = _uiState.value
-                val currentActive = stateNow.gameBooster.activeSnapshot
+                var currentActive = stateNow.gameBooster.activeSnapshot
                 if (currentActive == null || currentActive.appliedAtMs != snapshot.appliedAtMs) break
 
                 val isRooted = stateNow.rootAccess.status == RootStatusLevel.GRANTED
@@ -2419,8 +2442,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 when (decision) {
                     ThermalGuardDecision.EMERGENCY_RESTORE -> {
                         val msg = "Thermal Guard (${String.format(java.util.Locale.US, "%.1f", temp)}°C > 48°C): Boost disabled & stock values restored!"
-                        undoAllBoosts(reason = "Thermal >48°C", bannerOverride = msg)
+                        // Emit BEFORE cancelling this monitor job so the warning is never dropped.
                         _events.emit(MaestroUiEvent.ShowMessage(msg))
+                        undoAllBoosts(reason = "Thermal >48°C", bannerOverride = msg)
                         break
                     }
                     ThermalGuardDecision.THROTTLE_TO_BALANCED -> {
@@ -2429,8 +2453,13 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             val balancedSnap = currentActive.copy(profile = GameBoostProfile.BALANCED)
                             if (isRooted) {
                                 execRoot(
-                                    "for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do " +
-                                        "[ -w \"\$g\" ] && echo schedutil > \"\$g\"; done"
+                                    "for d in /sys/devices/system/cpu/cpu[0-9]*; do " +
+                                        "gf=\"\$d/cpufreq/scaling_governor\"; af=\"\$d/cpufreq/scaling_available_governors\"; " +
+                                        "[ -w \"\$gf\" ] || continue; " +
+                                        "AVAIL=\$(cat \"\$af\" 2>/dev/null); " +
+                                        "for CAND in schedutil interactive ondemand conservative; do " +
+                                        "case \" \$AVAIL \" in *\" \$CAND \"*) echo \"\$CAND\" > \"\$gf\"; break;; esac; " +
+                                        "done; done"
                                 )
                             }
                             val entry = BoostLogEntry(
@@ -2446,6 +2475,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             )
                             appendBoostLogs(listOf(entry))
                             preferences.setGameBoosterActiveSnapshotJson(GameBoosterEngine.encodeSnapshot(balancedSnap))
+                            currentActive = balancedSnap
                             _uiState.update {
                                 it.copy(
                                     gameBooster = it.gameBooster.copy(
@@ -2459,7 +2489,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     ThermalGuardDecision.KEEP -> Unit
                 }
 
-                // 2. Game exit detection -> auto-restore ALL original values
+                // 2. Game process detection -> post-launch PID tweaks & safe auto-restore on exit
                 val running = GameBoosterEngine.isGameProcessRunning(
                     packageName = snapshot.packageName,
                     isRooted = isRooted,
@@ -2470,9 +2500,38 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 )
                 if (running) {
                     seenRunning = true
-                } else if (seenRunning || elapsedChecks >= 4) {
-                    undoAllBoosts(reason = "Game closed")
-                    break
+                    missedAfterRunning = 0
+                    if (!postLaunchApplied && isRooted && requestedMethods.isNotEmpty()) {
+                        postLaunchApplied = true
+                        val (updatedSnap, tweakLogs) = GameBoosterEngine.applyPostLaunchProcessTweaks(
+                            snapshot = currentActive,
+                            requestedMethods = requestedMethods,
+                            isRooted = true,
+                            execRoot = execRoot
+                        )
+                        if (tweakLogs.isNotEmpty()) {
+                            appendBoostLogs(tweakLogs)
+                            preferences.setGameBoosterActiveSnapshotJson(GameBoosterEngine.encodeSnapshot(updatedSnap))
+                            _uiState.update {
+                                it.copy(gameBooster = it.gameBooster.copy(activeSnapshot = updatedSnap))
+                            }
+                        }
+                    }
+                } else if (seenRunning) {
+                    missedAfterRunning++
+                    if (missedAfterRunning >= 2) {
+                        undoAllBoosts(reason = "Game closed")
+                        break
+                    }
+                } else if (!warnedNoPid && elapsedChecks >= 4) {
+                    warnedNoPid = true
+                    _uiState.update {
+                        it.copy(
+                            gameBooster = it.gameBooster.copy(
+                                statusBanner = "Boost active for ${currentActive.appLabel}. Process ID hidden on this device — tap Undo Boost when done."
+                            )
+                        )
+                    }
                 }
 
                 elapsedChecks++
@@ -2570,11 +2629,12 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             it.copy(backupState = it.backupState.copy(busy = true, statusMessage = "Creating ${scope.label} archive..."))
         }
         viewModelScope.launch {
-            val bundle = buildCurrentBackupBundle(scope = scope, isAutoBackup = false)
+            val (bundle, moduleFiles) = buildCurrentBackupBundleForExport(scope = scope, isAutoBackup = false)
             val res = SurviveUninstallBackupEngine.exportToDownloads(
                 context = getApplication(),
                 bundle = bundle,
-                isAutoBackup = false
+                isAutoBackup = false,
+                moduleFiles = moduleFiles
             )
             res.fold(
                 onSuccess = { exported ->
@@ -2679,11 +2739,15 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
-            // Apply SU policies live if root is currently active
+            // Apply SU policies live if root is currently active and verify actual live writes
             val suPath = _uiState.value.rootAccess.suPathFound
-            if (!suPath.isNullOrBlank() && _uiState.value.rootAccess.status == RootStatusLevel.GRANTED && bundle.suPolicies != null) {
+            val rootGranted = !suPath.isNullOrBlank() && _uiState.value.rootAccess.status == RootStatusLevel.GRANTED
+            var liveSuAppliedCount: Int? = null
+            val suLiveErrors = mutableListOf<String>()
+            if (rootGranted && bundle.suPolicies != null) {
+                var okLive = 0
                 bundle.suPolicies.forEach { p ->
-                    runCatching {
+                    val savedRes = runCatching {
                         maestroSuEngine.saveSuperuserPolicy(
                             suPath = suPath,
                             uid = p.uid,
@@ -2691,8 +2755,14 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             rememberForever = p.rememberForever,
                             appLabel = p.appName
                         )
+                    }.getOrElse { Result.failure(it) }
+                    if (savedRes.isSuccess) {
+                        okLive++
+                    } else {
+                        suLiveErrors += "${p.appName.ifBlank { p.packageName.ifBlank { "UID ${p.uid}" } }}: ${savedRes.exceptionOrNull()?.message ?: "write failed"}"
                     }
                 }
+                liveSuAppliedCount = okLive
                 refreshSuperuserData()
             }
 
@@ -2714,9 +2784,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 completedStepIds = after.completedStepIds,
                 bookmarkedCommandIds = after.bookmarkedCommandIds
             )
-            val actualSuCount = if (after.suPoliciesBackupJson.isNotBlank()) {
+            val savedSuBackupCount = if (after.suPoliciesBackupJson.isNotBlank()) {
                 runCatching { SurviveUninstallBackupEngine.decodeSuPolicies(after.suPoliciesBackupJson).size }.getOrNull()
             } else if (bundle.suPolicies?.isEmpty() == true) 0 else null
+            // When root is granted, require live policies.conf write count to match; otherwise report backup-only accurately.
+            val actualSuCount = if (rootGranted && bundle.suPolicies != null) liveSuAppliedCount else savedSuBackupCount
             val actualFm = if (after.fileManagerPrefsJson.isNotBlank()) {
                 runCatching { SurviveUninstallBackupEngine.decodeFileManagerPrefs(after.fileManagerPrefsJson) }.getOrNull()
             } else {
@@ -2728,7 +2800,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 biosScanlinesEnabled = after.biosScanlinesEnabled
             )
 
-            val report = SurviveUninstallBackupEngine.buildRestoreVerificationReport(
+            val baseReport = SurviveUninstallBackupEngine.buildRestoreVerificationReport(
                 sourceName = sourceName,
                 expected = bundle,
                 actualSettings = actualSettings,
@@ -2738,6 +2810,28 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 actualSecretLab = actualLab,
                 actualGbProfilesJson = after.gameBoosterProfilesJson,
                 moduleItems = moduleItems
+            )
+            val adjustedItems = if (bundle.suPolicies != null) {
+                baseReport.items.map { item ->
+                    if (item.category == "SU Policy") {
+                        when {
+                            rootGranted && suLiveErrors.isNotEmpty() -> item.copy(
+                                status = com.example.data.model.RestoreItemStatus.FAILED,
+                                reason = "Failed writing to live policies.conf: ${suLiveErrors.take(2).joinToString("; ")}"
+                            )
+                            !rootGranted && bundle.suPolicies.isNotEmpty() -> item.copy(
+                                actual = "${savedSuBackupCount ?: 0} saved in app (grant root to apply live)"
+                            )
+                            else -> item.copy(actual = "${actualSuCount ?: 0} verified live")
+                        }
+                    } else item
+                }
+            } else baseReport.items
+            val finalFailed = adjustedItems.count { it.status == com.example.data.model.RestoreItemStatus.FAILED }
+            val report = baseReport.copy(
+                items = adjustedItems,
+                failedCount = finalFailed,
+                success = finalFailed == 0
             )
 
             _uiState.update {
@@ -2759,11 +2853,12 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         autoBackupJob = viewModelScope.launch {
             delay(800L)
             if (!_uiState.value.settingsLoaded) return@launch
-            val bundle = buildCurrentBackupBundle(scope = BackupScope.ALL, isAutoBackup = true)
+            val (bundle, moduleFiles) = buildCurrentBackupBundleForExport(scope = BackupScope.ALL, isAutoBackup = true)
             val res = SurviveUninstallBackupEngine.exportToDownloads(
                 context = getApplication(),
                 bundle = bundle,
-                isAutoBackup = true
+                isAutoBackup = true,
+                moduleFiles = moduleFiles
             )
             res.onSuccess { exported ->
                 preferences.setLastAutoBackup(exported.createdAtMs, exported.locationDisplay)
@@ -2781,10 +2876,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun buildCurrentBackupBundle(
+    private suspend fun buildCurrentBackupBundleForExport(
         scope: BackupScope,
         isAutoBackup: Boolean
-    ): BackupBundle = withContext(Dispatchers.IO) {
+    ): Pair<BackupBundle, Map<String, java.io.File>> = withContext(Dispatchers.IO) {
         val stored = preferences.currentSettings()
         val state = _uiState.value
 
@@ -2849,16 +2944,16 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             biosPaletteModeId = stored.biosPaletteMode.id,
             biosScanlinesEnabled = stored.biosScanlinesEnabled
         )
-        val (modules, moduleZips) = if (scope == BackupScope.ALL || scope == BackupScope.MODULES) {
-            SurviveUninstallBackupEngine.loadArchivedModules(getApplication())
+        val (modules, moduleFiles) = if (scope == BackupScope.ALL || scope == BackupScope.MODULES) {
+            SurviveUninstallBackupEngine.loadArchivedModuleFiles(getApplication())
         } else {
             emptyList<com.example.data.model.BackupModuleEntry>() to emptyMap()
         }
 
-        BackupBundle(
+        val bundle = BackupBundle(
             manifest = BackupManifest(
                 formatVersion = SurviveUninstallBackupEngine.BACKUP_FORMAT_VERSION,
-                appVersion = "1.3.9 Stable",
+                appVersion = "1.3.9.1",
                 scope = scope,
                 createdAtMs = System.currentTimeMillis(),
                 isAutoBackup = isAutoBackup
@@ -2871,7 +2966,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             fileManagerPrefs = fmPrefs,
             secretLab = lab,
             modules = modules,
-            moduleZipBytes = moduleZips
+            moduleZipBytes = emptyMap()
         )
+        bundle to moduleFiles
     }
 }

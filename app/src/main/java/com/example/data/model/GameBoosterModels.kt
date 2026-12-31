@@ -164,7 +164,7 @@ enum class ThermalGuardDecision {
 data class InstalledBoostApp(
     val packageName: String,
     val appLabel: String,
-    val isLikelyGame: Boolean
+    val isGame: Boolean
 )
 
 data class GameProfileConfig(

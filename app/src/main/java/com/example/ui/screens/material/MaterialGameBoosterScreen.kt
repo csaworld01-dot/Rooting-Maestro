@@ -102,10 +102,11 @@ fun MaterialGameBoosterScreen(
     var gamesOnly by rememberSaveable { mutableStateOf(false) }
     var editingApp by remember { mutableStateOf<InstalledBoostApp?>(null) }
 
+    val gamesCount = remember(gb.apps) { gb.apps.count { it.isGame } }
     val filteredApps = remember(gb.apps, searchQuery, gamesOnly) {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
         gb.apps.filter { app ->
-            (!gamesOnly || app.isLikelyGame) &&
+            (!gamesOnly || app.isGame) &&
                 (q.isEmpty() || app.appLabel.lowercase(Locale.ROOT).contains(q) || app.packageName.lowercase(Locale.ROOT).contains(q))
         }
     }
@@ -284,22 +285,44 @@ fun MaterialGameBoosterScreen(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.SportsEsports,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Apps (${gb.apps.size})",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         modifier = Modifier.testTag("gb_tab_apps")
-                    ) {
-                        Icon(Icons.Filled.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Apps (${gb.apps.size})", maxLines = 1)
-                    }
+                    )
                     SegmentedButton(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Boost Log (${gb.logs.size})",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         modifier = Modifier.testTag("gb_tab_logs")
-                    ) {
-                        Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Boost Log (${gb.logs.size})", maxLines = 1)
-                    }
+                    )
                 }
             }
 
@@ -310,7 +333,7 @@ fun MaterialGameBoosterScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                            placeholder = { Text("Search installed games or apps…") },
+                            placeholder = { Text("Search installed games or apps...") },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -324,13 +347,14 @@ fun MaterialGameBoosterScreen(
                             FilterChip(
                                 selected = gamesOnly,
                                 onClick = { gamesOnly = !gamesOnly },
-                                label = { Text("Games Only") }
+                                label = { Text("Games Only ($gamesCount)", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.testTag("gb_filter_games_only")
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = onUndoAllBoosts,
                                 enabled = gb.activeSnapshot != null,
-                                label = { Text("Undo All Boosts") }
+                                label = { Text("Undo All Boosts", maxLines = 1, softWrap = false) }
                             )
                         }
                     }
@@ -348,6 +372,40 @@ fun MaterialGameBoosterScreen(
                             CircularProgressIndicator(modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(10.dp))
                             Text("Scanning installed apps…")
+                        }
+                    }
+                } else if (filteredApps.isEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("gb_empty_state")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        gamesOnly -> "No games detected by Android"
+                                        searchQuery.isNotBlank() -> "No matching apps"
+                                        else -> "No user-installed launchable apps found"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = when {
+                                        gamesOnly -> "Android did not mark any installed app with CATEGORY_GAME or FLAG_IS_GAME. Turn off Games Only to browse all launchable user apps."
+                                        searchQuery.isNotBlank() -> "Try clearing your search filter or refreshing the installed app list."
+                                        else -> "Tap the refresh button above after installing an app or game."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 } else {
@@ -372,19 +430,27 @@ fun MaterialGameBoosterScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Text(
                                             text = app.appLabel,
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
-                                        if (app.isLikelyGame) {
+                                        if (app.isGame) {
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
                                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
@@ -393,34 +459,58 @@ fun MaterialGameBoosterScreen(
                                                     text = "GAME",
                                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                     color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
                                         }
                                     }
                                     Text(
-                                        text = "${app.packageName} • ${profile.title}",
+                                        text = app.packageName,
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ) {
+                                        Text(
+                                            text = profile.title,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { editingApp = app },
-                                    modifier = Modifier.testTag("gb_config_${app.packageName}")
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Icon(Icons.Filled.Tune, contentDescription = "Configure profile for ${app.appLabel}")
-                                }
-                                Button(
-                                    onClick = { onBoostAndLaunch(app) },
-                                    enabled = !gb.busy,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.testTag("gb_launch_${app.packageName}")
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(2.dp))
-                                    Text("Boost")
+                                    IconButton(
+                                        onClick = { editingApp = app },
+                                        modifier = Modifier.testTag("gb_config_${app.packageName}")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Tune,
+                                            contentDescription = "Configure profile for ${app.appLabel}",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { onBoostAndLaunch(app) },
+                                        enabled = !gb.busy,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.testTag("gb_launch_${app.packageName}")
+                                    ) {
+                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(2.dp))
+                                        Text("Boost", maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
                         }

@@ -31,12 +31,6 @@ object GameBoosterEngine {
     const val MAX_LOG_ENTRIES = 150
     const val SHIZUKU_ROOT_BANNER = "Root for FULL Booster - CPU/GPU/Thermal require Root"
 
-    private val GAME_PACKAGE_HINTS = listOf(
-        "pubg", "bgmi", "codm", "callofduty", "genshin", "honkai", "freefire",
-        "clash", "brawl", "roblox", "minecraft", "fortnite", "asphalt", "ea.game",
-        "unity", "game", "riot", "valorant", "mobilelegends", "mlbb", "apex"
-    )
-
     val MAX_FPS_METHODS: Set<GameBoostMethod> = GameBoostMethod.entries.toSet()
 
     val BALANCED_METHODS: Set<GameBoostMethod> = setOf(
@@ -134,38 +128,60 @@ object GameBoosterEngine {
         }.getOrDefault(60f)
     }
 
+    /**
+     * Detects whether Android explicitly classifies [appInfo] as a game:
+     * - API 26+: `appInfo.category == ApplicationInfo.CATEGORY_GAME`
+     * - All APIs (legacy): `(appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0`
+     *
+     * Never uses a hardcoded package/name list.
+     */
+    fun isAndroidGame(appInfo: ApplicationInfo, sdkInt: Int = Build.VERSION.SDK_INT): Boolean {
+        val isCategoryGame = sdkInt >= Build.VERSION_CODES.O &&
+            appInfo.category == ApplicationInfo.CATEGORY_GAME
+        @Suppress("DEPRECATION")
+        val hasLegacyGameFlag = (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        return isCategoryGame || hasLegacyGameFlag
+    }
+
+    /**
+     * Returns true for user-installed apps (excludes preinstalled system apps like
+     * Camera, Play Store, and OEM Phone Manager).
+     */
+    fun isUserInstalledApp(appInfo: ApplicationInfo): Boolean =
+        (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+
     suspend fun loadLaunchableApps(context: Context): List<InstalledBoostApp> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-        val resolved = runCatching {
+        val installedApps = runCatching {
             if (Build.VERSION.SDK_INT >= 33) {
-                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+                pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
             } else {
                 @Suppress("DEPRECATION")
-                pm.queryIntentActivities(intent, 0)
+                pm.getInstalledApplications(0)
             }
         }.getOrDefault(emptyList())
 
         val ownPkg = context.packageName
-        resolved.mapNotNull { info ->
-            val ai = info.activityInfo?.applicationInfo ?: return@mapNotNull null
+        installedApps.mapNotNull { ai ->
             val pkg = ai.packageName ?: return@mapNotNull null
             if (pkg == ownPkg) return@mapNotNull null
-            val label = runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(pkg)
-            val isGameByCategory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ai.category == ApplicationInfo.CATEGORY_GAME
-            } else false
-            val isGameFlag = (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
-            val lower = pkg.lowercase() + " " + label.lowercase()
-            val isGameByHint = GAME_PACKAGE_HINTS.any { lower.contains(it) }
+            val isGame = isAndroidGame(ai)
+            val isUserApp = isUserInstalledApp(ai)
+            // Exclude system apps (Camera, Play Store, Phone Manager, etc.) unless Android marks them as games.
+            if (!isUserApp && !isGame) return@mapNotNull null
+            // Only show launchable apps.
+            if (pm.getLaunchIntentForPackage(pkg) == null) return@mapNotNull null
+            val label = runCatching { pm.getApplicationLabel(ai).toString() }
+                .getOrDefault(pkg)
+                .ifBlank { pkg }
             InstalledBoostApp(
                 packageName = pkg,
                 appLabel = label,
-                isLikelyGame = isGameByCategory || isGameFlag || isGameByHint
+                isGame = isGame
             )
         }
             .distinctBy { it.packageName }
-            .sortedWith(compareByDescending<InstalledBoostApp> { it.isLikelyGame }.thenBy { it.appLabel.lowercase() })
+            .sortedWith(compareByDescending<InstalledBoostApp> { it.isGame }.thenBy { it.appLabel.lowercase() })
     }
 
     fun isPackageValid(pkg: String): Boolean =
@@ -187,6 +203,77 @@ object GameBoosterEngine {
             else -> return@withContext false
         }
         res.exitCode == 0 && res.stdout.trim().isNotEmpty()
+    }
+
+    /**
+     * Applies PID-dependent tweaks (CPU affinity + OOM/LMK lock) once a launched game's process
+     * actually exists on cold start. Returns an updated snapshot and new log entries.
+     */
+    internal suspend fun applyPostLaunchProcessTweaks(
+        snapshot: BoostRestoreSnapshot,
+        requestedMethods: Set<GameBoostMethod>,
+        isRooted: Boolean,
+        execRoot: (String) -> ShellExecOut
+    ): Pair<BoostRestoreSnapshot, List<BoostLogEntry>> = withContext(Dispatchers.IO) {
+        if (!isRooted || !isPackageValid(snapshot.packageName)) {
+            return@withContext snapshot to emptyList()
+        }
+        val needAffinity = GameBoostMethod.CPU_AFFINITY in requestedMethods &&
+            GameBoostMethod.CPU_AFFINITY.id !in snapshot.appliedMethods
+        val needLmk = GameBoostMethod.RAM_LMK_LOCK in requestedMethods &&
+            GameBoostMethod.RAM_LMK_LOCK.id !in snapshot.appliedMethods
+        if (!needAffinity && !needLmk) {
+            return@withContext snapshot to emptyList()
+        }
+
+        val pid = execRoot("pidof ${shellSingleQuote(snapshot.packageName)} 2>/dev/null")
+            .stdout.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+        if (pid.isEmpty() || !pid.all { it.isDigit() }) {
+            return@withContext snapshot to emptyList()
+        }
+
+        val saved = snapshot.savedValues.toMutableMap()
+        val applied = snapshot.appliedMethods.toMutableSet()
+        val logs = mutableListOf<BoostLogEntry>()
+        var seq = System.currentTimeMillis()
+
+        if (needAffinity) {
+            val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+            val bigMask = if (cores >= 8) "f0" else if (cores >= 4) "0c" else "0f"
+            execRoot("taskset -p $bigMask $pid 2>/dev/null || true")
+            applied += GameBoostMethod.CPU_AFFINITY.id
+            logs += BoostLogEntry(
+                id = ++seq,
+                timestampMs = System.currentTimeMillis(),
+                packageName = snapshot.packageName,
+                category = "CPU",
+                target = "PID $pid affinity",
+                oldValue = "all cores",
+                newValue = "big mask 0x$bigMask",
+                action = "APPLIED (post-launch)",
+                backendLabel = snapshot.backendLabel
+            )
+        }
+        if (needLmk) {
+            val oldAdj = execRoot("cat /proc/$pid/oom_score_adj 2>/dev/null").stdout.trim()
+            if (oldAdj.isNotEmpty()) {
+                saved["oom_pid_$pid"] = oldAdj
+                execRoot("echo -800 > /proc/$pid/oom_score_adj 2>/dev/null || true")
+                applied += GameBoostMethod.RAM_LMK_LOCK.id
+                logs += BoostLogEntry(
+                    id = ++seq,
+                    timestampMs = System.currentTimeMillis(),
+                    packageName = snapshot.packageName,
+                    category = "RAM",
+                    target = "oom_score_adj ($pid)",
+                    oldValue = oldAdj,
+                    newValue = "-800 (LMK protected)",
+                    action = "APPLIED (post-launch)",
+                    backendLabel = snapshot.backendLabel
+                )
+            }
+        }
+        snapshot.copy(savedValues = saved, appliedMethods = applied) to logs
     }
 
     data class BoostApplyResult(
@@ -230,17 +317,40 @@ object GameBoosterEngine {
         if (isRooted) {
             if (GameBoostMethod.CPU_GOVERNOR in methods) {
                 val targetGov = if (config.profile == GameBoostProfile.MAX_FPS) "performance" else "schedutil"
-                val curGov = execRoot("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null").stdout.trim()
-                if (curGov.isNotEmpty()) {
-                    saved["cpu_governor"] = curGov
-                    val avail = execRoot("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors 2>/dev/null").stdout
-                    val chosen = if (avail.contains(targetGov) || avail.isBlank()) targetGov else curGov
-                    execRoot(
-                        "for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do " +
-                            "[ -w \"\$g\" ] && echo ${shellSingleQuote(chosen)} > \"\$g\"; done"
-                    )
+                val govDump = execRoot(
+                    "for d in /sys/devices/system/cpu/cpu[0-9]*; do " +
+                        "c=\$(basename \"\$d\"); " +
+                        "gf=\"\$d/cpufreq/scaling_governor\"; " +
+                        "af=\"\$d/cpufreq/scaling_available_governors\"; " +
+                        "if [ -r \"\$gf\" ]; then " +
+                        "echo \"GOV|\$c|\$(cat \"\$gf\" 2>/dev/null | tr -d '\\r\\n')|\$(cat \"\$af\" 2>/dev/null | tr -d '\\r\\n')\"; " +
+                        "fi; done"
+                ).stdout
+                var changedAny = false
+                govDump.lineSequence().forEach { line ->
+                    val parts = line.trim().split('|')
+                    if (parts.size >= 4 && parts[0] == "GOV") {
+                        val cpuName = parts[1].trim()
+                        val curGov = parts[2].trim()
+                        val avail = parts[3].trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                        if (cpuName.matches(Regex("^cpu[0-9]+$")) && curGov.isNotEmpty()) {
+                            val chosen = when {
+                                avail.isEmpty() || targetGov in avail -> targetGov
+                                config.profile != GameBoostProfile.MAX_FPS ->
+                                    listOf("schedutil", "interactive", "ondemand", "conservative").firstOrNull { it in avail } ?: curGov
+                                else -> curGov
+                            }
+                            saved["cpu_gov_$cpuName"] = curGov
+                            execRoot("[ -w /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor ] && echo ${shellSingleQuote(chosen)} > /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor")
+                            if (!changedAny) {
+                                logChange("CPU", "$cpuName scaling_governor", curGov, chosen)
+                                changedAny = true
+                            }
+                        }
+                    }
+                }
+                if (changedAny) {
                     applied += GameBoostMethod.CPU_GOVERNOR.id
-                    logChange("CPU", "scaling_governor", curGov, chosen)
                 }
             }
 
@@ -348,9 +458,16 @@ object GameBoosterEngine {
         // Methods supported on BOTH Root AND non-root Shizuku
         if (isRooted || shizukuReady) {
             if (GameBoostMethod.RAM_KILL_BG in methods) {
-                exec("am kill-all 2>/dev/null || true")
+                val safeOwn = shellSingleQuote(context.packageName)
+                val safeTarget = shellSingleQuote(pkg)
+                exec(
+                    "for p in \$(pm list packages -3 2>/dev/null | cut -d: -f2); do " +
+                        "if [ \"\$p\" != $safeOwn ] && [ \"\$p\" != $safeTarget ]; then " +
+                        "am kill \"\$p\" 2>/dev/null || true; " +
+                        "fi; done"
+                )
                 applied += GameBoostMethod.RAM_KILL_BG.id
-                logChange("RAM", "Background processes", "running", "am kill-all")
+                logChange("RAM", "Background 3rd-party apps", "running", "am kill (safe)")
             }
 
             if (GameBoostMethod.RAM_DROP_CACHES in methods) {
@@ -432,12 +549,24 @@ object GameBoosterEngine {
         }
 
         if (isRooted) {
-            s["cpu_governor"]?.let { gov ->
-                execRoot(
-                    "for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do " +
-                        "[ -w \"\$g\" ] && echo ${shellSingleQuote(gov)} > \"\$g\"; done"
-                )
-                logRestore("CPU", "scaling_governor", gov)
+            val perCpuGovKeys = s.keys.filter { it.matches(Regex("^cpu_gov_cpu[0-9]+$")) }
+            if (perCpuGovKeys.isNotEmpty()) {
+                perCpuGovKeys.sorted().forEach { key ->
+                    val cpuName = key.removePrefix("cpu_gov_")
+                    val gov = s[key].orEmpty()
+                    if (gov.isNotBlank()) {
+                        execRoot("[ -w /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor ] && echo ${shellSingleQuote(gov)} > /sys/devices/system/cpu/$cpuName/cpufreq/scaling_governor")
+                    }
+                }
+                logRestore("CPU", "scaling_governor (${perCpuGovKeys.size} cores)", "per-cluster original")
+            } else {
+                s["cpu_governor"]?.let { gov ->
+                    execRoot(
+                        "for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do " +
+                            "[ -w \"\$g\" ] && echo ${shellSingleQuote(gov)} > \"\$g\"; done"
+                    )
+                    logRestore("CPU", "scaling_governor", gov)
+                }
             }
             s["cpu_min_freq"]?.let { minF ->
                 execRoot("[ -w /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq ] && echo ${shellSingleQuote(minF)} > /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq")
@@ -449,7 +578,11 @@ object GameBoosterEngine {
             }
             if (s.containsKey("gpu_hwui_renderer")) {
                 val orig = s["gpu_hwui_renderer"].orEmpty()
-                execRoot("setprop debug.hwui.renderer ${shellSingleQuote(orig)} 2>/dev/null || true")
+                if (orig.isBlank()) {
+                    execRoot("if command -v resetprop >/dev/null 2>&1; then resetprop --delete debug.hwui.renderer 2>/dev/null || true; else setprop debug.hwui.renderer '' 2>/dev/null || true; fi")
+                } else {
+                    execRoot("setprop debug.hwui.renderer ${shellSingleQuote(orig)} 2>/dev/null || true")
+                }
                 logRestore("GPU", "debug.hwui.renderer", orig.ifBlank { "default" })
             }
             s.keys.filter { it.startsWith("oom_pid_") }.forEach { key ->

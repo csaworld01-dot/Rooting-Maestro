@@ -169,8 +169,7 @@ fun MaterialRootManagerScreen(
         )
     }
 
-    if (pendingPowerAction != null) {
-        val action = pendingPowerAction!!
+    pendingPowerAction?.let { action ->
         AlertDialog(
             onDismissRequest = { pendingPowerAction = null },
             icon = {

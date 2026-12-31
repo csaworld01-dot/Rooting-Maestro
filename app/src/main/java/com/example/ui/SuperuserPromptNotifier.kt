@@ -70,7 +70,7 @@ object SuperuserPromptNotifier {
                 description = "Interactive Allow / Deny alerts when an app requests root access via maestro-su."
                 enableVibration(true)
                 enableLights(true)
-                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             }
             manager.createNotificationChannel(channel)
         }
@@ -149,6 +149,16 @@ object SuperuserPromptNotifier {
             append("Tap Allow (Remember), Once, or Deny. Tap here for full dialog.")
         }
 
+        val publicNotification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_su_shield)
+            .setColor(ACCENT_COLOR_EMERALD)
+            .setContentTitle("Superuser Request")
+            .setContentText("Unlock device to review and approve root access.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_su_shield)
             .setColor(ACCENT_COLOR_EMERALD)
@@ -157,7 +167,8 @@ object SuperuserPromptNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicNotification)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setVibrate(longArrayOf(0L, 120L, 80L, 120L))
             .setOnlyAlertOnce(onlyAlertOnce)

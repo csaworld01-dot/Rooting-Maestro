@@ -158,7 +158,8 @@ fun MaterialRescueKitSection(
                     }
                 }
 
-                if (loading || telemetry == null) {
+                val info = telemetry
+                if (loading || info == null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -176,7 +177,6 @@ fun MaterialRescueKitSection(
                         )
                     }
                 } else {
-                    val info = telemetry!!
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,

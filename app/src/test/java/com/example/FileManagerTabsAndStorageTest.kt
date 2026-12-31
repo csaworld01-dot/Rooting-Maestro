@@ -18,7 +18,7 @@ class FileManagerTabsAndStorageTest {
     @Test
     fun folderDisplayName_formatsRootAndNestedPaths() {
         assertEquals("/", FileManagerTabController.folderDisplayName("/"))
-        assertEquals("com.rootingmaestro", FileManagerTabController.folderDisplayName(MaestroStorage.BASE_DIR))
+        assertEquals("com.aistudio.rootingmaestro.xkmvqp", FileManagerTabController.folderDisplayName(MaestroStorage.BASE_DIR))
         assertEquals("Download", FileManagerTabController.folderDisplayName("/storage/emulated/0/Download/"))
     }
 
@@ -90,7 +90,7 @@ class FileManagerTabsAndStorageTest {
 
     @Test
     fun storagePaths_allPointToAndroidMediaComRootingMaestro() {
-        val base = "/storage/emulated/0/Android/media/com.rootingmaestro"
+        val base = "/storage/emulated/0/Android/media/com.aistudio.rootingmaestro.xkmvqp"
         assertEquals(base, MaestroStorage.BASE_DIR)
         assertEquals(listOf("backups", "exports", "logs", "snapshots", "maestro-su", "downloads"), MaestroStorage.ALL_SUBDIRS)
         assertEquals("$base/backups", PartitionVaultManager.BACKUP_DIR)

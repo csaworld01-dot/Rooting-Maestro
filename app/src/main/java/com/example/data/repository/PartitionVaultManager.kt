@@ -152,6 +152,8 @@ object PartitionVaultManager {
                     if (cols.size >= 6) {
                         val fileName = cols[1].trim()
                         val filePath = cols[2].trim()
+                        if (!SAFE_FILE_REGEX.matches(fileName) || filePath.isBlank()) return@forEach
+                        if (backups.any { it.filePath == filePath }) return@forEach
                         val size = cols[3].trim().toLongOrNull() ?: 0L
                         val hash = cols[4].trim()
                         val mtime = cols[5].trim().toLongOrNull() ?: 0L
@@ -176,7 +178,9 @@ object PartitionVaultManager {
                 .thenByDescending { it.isActiveSlot }
                 .thenBy { it.name }
         )
-        val sortedBackups = backups.sortedByDescending { it.modifiedEpochSec }
+        val sortedBackups = backups
+            .distinctBy { "${it.fileName}|${it.sizeBytes}" }
+            .sortedByDescending { it.modifiedEpochSec }
 
         Result.success(
             PartitionVaultScanResult(

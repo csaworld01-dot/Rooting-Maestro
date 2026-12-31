@@ -217,56 +217,82 @@ object FileEncryptionEngine {
         }
     }
 
-    private fun readHeaderFromStream(input: DataInputStream): EncryptedFileHeader {
+    private data class RawHeaderRead(
+        val header: EncryptedFileHeader,
+        val rawBytes: ByteArray
+    )
+
+    private fun readHeaderFromStream(input: DataInputStream): EncryptedFileHeader =
+        readHeaderWithRawBytes(input).header
+
+    private fun readHeaderWithRawBytes(input: java.io.InputStream): RawHeaderRead {
+        val raw = java.io.ByteArrayOutputStream()
+        val tee = object : java.io.InputStream() {
+            override fun read(): Int {
+                val b = input.read()
+                if (b >= 0) raw.write(b)
+                return b
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = input.read(b, off, len)
+                if (n > 0) raw.write(b, off, n)
+                return n
+            }
+        }
+        val dis = DataInputStream(tee)
         val magic = ByteArray(4)
-        input.readFully(magic)
+        dis.readFully(magic)
         if (String(magic, Charsets.US_ASCII) != HEADER_MAGIC) {
             error("Not a valid Maestro encrypted file.")
         }
-        val version = input.readByte()
+        val version = dis.readByte()
         if (version != FORMAT_VERSION) {
             error("Unsupported encryption format version: $version")
         }
-        val methodId = input.readByte()
+        val methodId = dis.readByte()
         val method = EncryptionMethod.fromId(methodId)
             ?: error("Unknown encryption method ID: $methodId")
-        val iterations = input.readInt()
+        val iterations = dis.readInt()
         if (iterations < MIN_ITERATIONS) {
             error("Insecure iteration count in file header ($iterations < $MIN_ITERATIONS).")
         }
-        val saltLen = input.readUnsignedByte()
+        val saltLen = dis.readUnsignedByte()
         if (saltLen < 16 || saltLen > 64) error("Invalid salt length: $saltLen")
         val salt = ByteArray(saltLen)
-        input.readFully(salt)
+        dis.readFully(salt)
 
-        val ivLen = input.readUnsignedByte()
+        val ivLen = dis.readUnsignedByte()
         if (ivLen != method.ivLength) error("Invalid IV length for ${method.title}: $ivLen")
         val iv = ByteArray(ivLen)
-        input.readFully(iv)
+        dis.readFully(iv)
 
-        val nameLen = input.readUnsignedShort()
+        val nameLen = dis.readUnsignedShort()
         if (nameLen <= 0 || nameLen > 4096) error("Invalid original filename length.")
         val nameBytes = ByteArray(nameLen)
-        input.readFully(nameBytes)
+        dis.readFully(nameBytes)
         val originalName = sanitizeFileName(String(nameBytes, Charsets.UTF_8))
 
-        val originalSize = input.readLong()
+        val originalSize = dis.readLong()
         if (originalSize < 0L) error("Invalid original file size.")
 
-        val shaLen = input.readUnsignedByte()
+        val shaLen = dis.readUnsignedByte()
         if (shaLen != SHA256_LENGTH) error("Invalid checksum length: $shaLen")
         val sha = ByteArray(shaLen)
-        input.readFully(sha)
+        dis.readFully(sha)
 
-        return EncryptedFileHeader(
-            version = version,
-            method = method,
-            iterations = iterations,
-            salt = salt,
-            iv = iv,
-            originalFileName = originalName,
-            originalSha256 = sha,
-            originalSizeBytes = originalSize
+        return RawHeaderRead(
+            header = EncryptedFileHeader(
+                version = version,
+                method = method,
+                iterations = iterations,
+                salt = salt,
+                iv = iv,
+                originalFileName = originalName,
+                originalSha256 = sha,
+                originalSizeBytes = originalSize
+            ),
+            rawBytes = raw.toByteArray()
         )
     }
 
@@ -346,14 +372,26 @@ object FileEncryptionEngine {
                             streamCipher(sourceFile, out, jcaCipher, sourceFile.name, totalSize, startNs, onProgress)
                         }
                     } else {
-                        val plaintext = sourceFile.readBytes()
-                        onProgress(EncryptionProgress(sourceFile.name, totalSize / 2, totalSize, null))
-                        val sealed = ChaCha20Poly1305Compat.encrypt(keyMaterial, iv, headerBytes, plaintext)
                         BufferedOutputStream(FileOutputStream(tempOut)).use { out ->
                             out.write(headerBytes)
-                            out.write(sealed)
+                            ChaCha20Poly1305Compat.encryptStreaming(
+                                key = keyMaterial,
+                                nonce = iv,
+                                aad = headerBytes,
+                                sourceFile = sourceFile,
+                                out = out,
+                                chunkSize = CHUNK_SIZE
+                            ) { processed ->
+                                onProgress(
+                                    EncryptionProgress(
+                                        sourceFile.name,
+                                        processed,
+                                        totalSize,
+                                        estimateEta(processed, totalSize, startNs)
+                                    )
+                                )
+                            }
                         }
-                        plaintext.fill(0)
                         onProgress(EncryptionProgress(sourceFile.name, totalSize, totalSize, 0L))
                     }
                 }
@@ -469,9 +507,9 @@ object FileEncryptionEngine {
             val dataOffset: Long
 
             FileInputStream(encryptedFile).use { rawIn ->
-                val dis = DataInputStream(BufferedInputStream(rawIn))
-                header = readHeaderFromStream(dis)
-                headerBytes = serializeHeader(header)
+                val parsed = readHeaderWithRawBytes(BufferedInputStream(rawIn))
+                header = parsed.header
+                headerBytes = parsed.rawBytes
                 dataOffset = headerBytes.size.toLong()
             }
 
@@ -510,14 +548,29 @@ object FileEncryptionEngine {
                             }
                         }
                     } else {
-                        val sealed = FileInputStream(encryptedFile).use { fis ->
-                            skipFully(fis, dataOffset)
-                            fis.readBytes()
+                        val ok = ChaCha20Poly1305Compat.decryptStreaming(
+                            key = keyMaterial,
+                            nonce = header.iv,
+                            aad = headerBytes,
+                            encryptedFile = encryptedFile,
+                            dataOffset = dataOffset,
+                            payloadSize = payloadSize,
+                            tempOut = tempOut,
+                            chunkSize = CHUNK_SIZE
+                        ) { processed ->
+                            onProgress(
+                                EncryptionProgress(
+                                    encryptedFile.name,
+                                    processed,
+                                    (payloadSize - 16L).coerceAtLeast(1L),
+                                    estimateEta(processed, (payloadSize - 16L).coerceAtLeast(1L), startNs)
+                                )
+                            )
                         }
-                        val plain = ChaCha20Poly1305Compat.decrypt(keyMaterial, header.iv, headerBytes, sealed)
-                            ?: return Result.failure(IllegalArgumentException("Wrong password"))
-                        FileOutputStream(tempOut).use { it.write(plain) }
-                        plain.fill(0)
+                        if (!ok) {
+                            tempOut.delete()
+                            return Result.failure(IllegalArgumentException("Wrong password"))
+                        }
                         onProgress(EncryptionProgress(encryptedFile.name, payloadSize, payloadSize, 0L))
                     }
                 }
@@ -851,6 +904,225 @@ internal object ChaCha20Poly1305Compat {
         polyKey.fill(0)
         if (!MessageDigest.isEqual(expectedTag, providedTag)) return null
         return chacha20Xor(key, 1, nonce, ciphertext)
+    }
+
+    fun encryptStreaming(
+        key: ByteArray,
+        nonce: ByteArray,
+        aad: ByteArray,
+        sourceFile: File,
+        out: java.io.OutputStream,
+        chunkSize: Int,
+        onProgress: (Long) -> Unit
+    ) {
+        val polyKey = chacha20Block(key, 0, nonce).copyOfRange(0, 32)
+        val poly = StreamingPoly1305(polyKey)
+        poly.update(aad, 0, aad.size)
+        poly.padTo16()
+        val cipherStream = StreamingChaCha20(key, 1, nonce)
+        var totalCipher = 0L
+        try {
+            FileInputStream(sourceFile).use { input ->
+                val inBuf = ByteArray(chunkSize)
+                val outBuf = ByteArray(chunkSize)
+                while (true) {
+                    val read = input.read(inBuf)
+                    if (read <= 0) break
+                    cipherStream.process(inBuf, read, outBuf)
+                    poly.update(outBuf, 0, read)
+                    out.write(outBuf, 0, read)
+                    totalCipher += read
+                    onProgress(totalCipher)
+                }
+            }
+            poly.padTo16()
+            val lengths = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+                .putLong(aad.size.toLong())
+                .putLong(totalCipher)
+                .array()
+            poly.update(lengths, 0, lengths.size)
+            out.write(poly.doFinal())
+        } finally {
+            polyKey.fill(0)
+        }
+    }
+
+    fun decryptStreaming(
+        key: ByteArray,
+        nonce: ByteArray,
+        aad: ByteArray,
+        encryptedFile: File,
+        dataOffset: Long,
+        payloadSize: Long,
+        tempOut: File,
+        chunkSize: Int,
+        onProgress: (Long) -> Unit
+    ): Boolean {
+        if (payloadSize < TAG_LEN) return false
+        val cipherLen = payloadSize - TAG_LEN
+        val polyKey = chacha20Block(key, 0, nonce).copyOfRange(0, 32)
+        try {
+            // Pass 1: Verify Poly1305 tag in streaming constant-memory mode before writing plaintext
+            val poly = StreamingPoly1305(polyKey)
+            poly.update(aad, 0, aad.size)
+            poly.padTo16()
+            val storedTag = ByteArray(TAG_LEN)
+            FileInputStream(encryptedFile).use { fis ->
+                skipStreamFully(fis, dataOffset)
+                var remaining = cipherLen
+                val buf = ByteArray(chunkSize)
+                while (remaining > 0L) {
+                    val toRead = minOf(buf.size.toLong(), remaining).toInt()
+                    val read = fis.read(buf, 0, toRead)
+                    if (read <= 0) return false
+                    poly.update(buf, 0, read)
+                    remaining -= read
+                }
+                var tagRead = 0
+                while (tagRead < TAG_LEN) {
+                    val r = fis.read(storedTag, tagRead, TAG_LEN - tagRead)
+                    if (r <= 0) return false
+                    tagRead += r
+                }
+            }
+            poly.padTo16()
+            val lengths = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+                .putLong(aad.size.toLong())
+                .putLong(cipherLen)
+                .array()
+            poly.update(lengths, 0, lengths.size)
+            val expectedTag = poly.doFinal()
+            if (!MessageDigest.isEqual(expectedTag, storedTag)) return false
+
+            // Pass 2: Authenticated — stream decrypted plaintext out
+            val cipherStream = StreamingChaCha20(key, 1, nonce)
+            var processed = 0L
+            FileInputStream(encryptedFile).use { fis ->
+                skipStreamFully(fis, dataOffset)
+                BufferedOutputStream(FileOutputStream(tempOut)).use { out ->
+                    var remaining = cipherLen
+                    val inBuf = ByteArray(chunkSize)
+                    val outBuf = ByteArray(chunkSize)
+                    while (remaining > 0L) {
+                        val toRead = minOf(inBuf.size.toLong(), remaining).toInt()
+                        val read = fis.read(inBuf, 0, toRead)
+                        if (read <= 0) break
+                        cipherStream.process(inBuf, read, outBuf)
+                        out.write(outBuf, 0, read)
+                        remaining -= read
+                        processed += read
+                        onProgress(processed)
+                    }
+                }
+            }
+            return true
+        } finally {
+            polyKey.fill(0)
+        }
+    }
+
+    private fun skipStreamFully(input: FileInputStream, count: Long) {
+        var remaining = count
+        val scratch = ByteArray(minOf(4096L, remaining).toInt().coerceAtLeast(1))
+        while (remaining > 0L) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+            } else {
+                val r = input.read(scratch, 0, minOf(scratch.size.toLong(), remaining).toInt())
+                if (r <= 0) error("Unexpected EOF while skipping header.")
+                remaining -= r
+            }
+        }
+    }
+
+    private class StreamingChaCha20(
+        private val key: ByteArray,
+        initialCounter: Int,
+        private val nonce: ByteArray
+    ) {
+        private var counter = initialCounter
+        private var block = ByteArray(64)
+        private var blockPos = 64
+
+        fun process(input: ByteArray, length: Int, output: ByteArray) {
+            for (i in 0 until length) {
+                if (blockPos >= 64) {
+                    block = chacha20Block(key, counter++, nonce)
+                    blockPos = 0
+                }
+                output[i] = (input[i].toInt() xor block[blockPos++].toInt()).toByte()
+            }
+        }
+    }
+
+    private class StreamingPoly1305(key: ByteArray) {
+        private val r: java.math.BigInteger
+        private val s: java.math.BigInteger
+        private val p = java.math.BigInteger.ONE.shiftLeft(130).subtract(java.math.BigInteger.valueOf(5))
+        private var acc = java.math.BigInteger.ZERO
+        private val pending = ByteArray(16)
+        private var pendingLen = 0
+
+        init {
+            val rBytes = key.copyOfRange(0, 16)
+            rBytes[3] = (rBytes[3].toInt() and 15).toByte()
+            rBytes[7] = (rBytes[7].toInt() and 15).toByte()
+            rBytes[11] = (rBytes[11].toInt() and 15).toByte()
+            rBytes[15] = (rBytes[15].toInt() and 15).toByte()
+            rBytes[4] = (rBytes[4].toInt() and 252).toByte()
+            rBytes[8] = (rBytes[8].toInt() and 252).toByte()
+            rBytes[12] = (rBytes[12].toInt() and 252).toByte()
+            r = fromLeBytes(rBytes)
+            s = fromLeBytes(key.copyOfRange(16, 32))
+        }
+
+        fun update(data: ByteArray, offset: Int, length: Int) {
+            var pos = offset
+            val end = offset + length
+            while (pos < end) {
+                val copyLen = minOf(16 - pendingLen, end - pos)
+                System.arraycopy(data, pos, pending, pendingLen, copyLen)
+                pendingLen += copyLen
+                pos += copyLen
+                if (pendingLen == 16) {
+                    processBlock(pending, 16)
+                    pendingLen = 0
+                }
+            }
+        }
+
+        fun padTo16() {
+            if (pendingLen > 0) {
+                val padCount = 16 - pendingLen
+                for (i in 0 until padCount) pending[pendingLen + i] = 0
+                processBlock(pending, 16)
+                pendingLen = 0
+            }
+        }
+
+        fun doFinal(): ByteArray {
+            if (pendingLen > 0) {
+                processBlock(pending, pendingLen)
+                pendingLen = 0
+            }
+            val tagInt = acc.add(s)
+            val out = ByteArray(16)
+            val raw = tagInt.toByteArray()
+            for (i in 0 until 16) {
+                val srcIdx = raw.size - 1 - i
+                out[i] = if (srcIdx >= 0) raw[srcIdx] else 0
+            }
+            return out
+        }
+
+        private fun processBlock(src: ByteArray, len: Int) {
+            val block = ByteArray(len + 1)
+            System.arraycopy(src, 0, block, 0, len)
+            block[len] = 1
+            val n = fromLeBytes(block)
+            acc = acc.add(n).multiply(r).mod(p)
+        }
     }
 
     private fun buildPolyInput(aad: ByteArray, ciphertext: ByteArray): ByteArray {

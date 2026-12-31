@@ -29,10 +29,10 @@ data class StorageMigrationResult(
 }
 
 /**
- * Centralized external storage manager for Rooting Maestro v1.3.9b.
+ * Centralized external storage manager for Rooting Maestro v1.3.9.1.
  *
  * All external output goes to:
- * `/storage/emulated/0/Android/media/com.rootingmaestro/`
+ * `/storage/emulated/0/Android/media/com.aistudio.rootingmaestro.xkmvqp/`
  *   ├── backups/
  *   ├── exports/
  *   ├── logs/
@@ -45,7 +45,7 @@ data class StorageMigrationResult(
  */
 object MaestroStorage {
 
-    const val BASE_DIR = "/storage/emulated/0/Android/media/com.rootingmaestro"
+    const val BASE_DIR = "/storage/emulated/0/Android/media/com.aistudio.rootingmaestro.xkmvqp"
     const val LEGACY_ROOT_DIR = "/storage/emulated/0/RootingMaestro"
     const val LEGACY_SDCARD_ROOT_DIR = "/sdcard/RootingMaestro"
     const val LEGACY_BACKUPS_DIR = "/storage/emulated/0/MaestroBackups"
@@ -83,7 +83,7 @@ object MaestroStorage {
 
     /**
      * Maps a legacy relative path (inside `RootingMaestro/` or `Android/data/.../files/`)
-     * into the corresponding subfolder under `Android/media/com.rootingmaestro/`.
+     * into the corresponding subfolder under `Android/media/com.aistudio.rootingmaestro.xkmvqp/`.
      */
     internal fun resolveTargetSubdirForLegacyPath(
         relativePath: String,
@@ -138,7 +138,7 @@ object MaestroStorage {
     }.getOrDefault(false)
 
     /**
-     * Resolves a writable output folder under `Android/media/com.rootingmaestro/<subDir>`,
+     * Resolves a writable output folder under `Android/media/com.aistudio.rootingmaestro.xkmvqp/<subDir>`,
      * falling back gracefully to legacy `/storage/emulated/0/RootingMaestro/<subDir>` and then
      * app storage with a user-visible warning if Android/media is not writable.
      */
@@ -155,7 +155,7 @@ object MaestroStorage {
             return ResolvedStorageDir(
                 dir = legacyDir,
                 usedFallback = true,
-                warning = "Android/media/com.rootingmaestro is not writable; fell back to ${legacyDir.absolutePath}."
+                warning = "Android/media/com.aistudio.rootingmaestro.xkmvqp is not writable; fell back to ${legacyDir.absolutePath}."
             )
         }
 
@@ -166,7 +166,7 @@ object MaestroStorage {
                 return ResolvedStorageDir(
                     dir = extFallbackDir,
                     usedFallback = true,
-                    warning = "Android/media/com.rootingmaestro is not writable; fell back to ${extFallbackDir.absolutePath}."
+                    warning = "Android/media/com.aistudio.rootingmaestro.xkmvqp is not writable; fell back to ${extFallbackDir.absolutePath}."
                 )
             }
         }
@@ -180,7 +180,7 @@ object MaestroStorage {
     }
 
     /**
-     * Ensures `/storage/emulated/0/Android/media/com.rootingmaestro/<subDir>` exists via
+     * Ensures `/storage/emulated/0/Android/media/com.aistudio.rootingmaestro.xkmvqp/<subDir>` exists via
      * Root or Shizuku shell when Local writes are blocked by Scoped Storage.
      */
     fun writeTextWithPrivilegedFallback(
@@ -232,7 +232,7 @@ object MaestroStorage {
     }
 
     /**
-     * Stages a downloaded `maestro-su` binary copy into `Android/media/com.rootingmaestro/maestro-su/`
+     * Stages a downloaded `maestro-su` binary copy into `Android/media/com.aistudio.rootingmaestro.xkmvqp/maestro-su/`
      * so users can inspect or reuse it outside app cache. Never executes directly from shared storage
      * (shared storage is mounted `noexec`).
      */
@@ -339,7 +339,7 @@ object MaestroStorage {
      * 1. `/storage/emulated/0/RootingMaestro/`
      * 2. `/storage/emulated/0/MaestroBackups/` (into `backups/`)
      * 3. `/storage/emulated/0/Android/data/<package>/files/`
-     * by MOVING (not copying) them into `/storage/emulated/0/Android/media/com.rootingmaestro/`.
+     * by MOVING (not copying) them into `/storage/emulated/0/Android/media/com.aistudio.rootingmaestro.xkmvqp/`.
      */
     suspend fun migrateLegacyFilesIfNeeded(
         context: Context,
@@ -402,7 +402,7 @@ object MaestroStorage {
                 targetRoot = if (writableLocally) BASE_DIR else LEGACY_ROOT_DIR,
                 usedFallback = !writableLocally,
                 warning = if (!writableLocally) {
-                    "Android/media/com.rootingmaestro is not writable locally; using fallback storage."
+                    "Android/media/com.aistudio.rootingmaestro.xkmvqp is not writable locally; using fallback storage."
                 } else null,
                 shouldMarkComplete = writableLocally
             )
@@ -454,7 +454,7 @@ object MaestroStorage {
             failedCount = filesToMove.size,
             targetRoot = LEGACY_ROOT_DIR,
             usedFallback = true,
-            warning = "Android/media/com.rootingmaestro is not writable yet; existing Maestro files were kept at the old location.",
+            warning = "Android/media/com.aistudio.rootingmaestro.xkmvqp is not writable yet; existing Maestro files were kept at the old location.",
             shouldMarkComplete = false
         )
     }
@@ -501,7 +501,27 @@ object MaestroStorage {
                     ;;
                 esac
                 mkdir -p "${'$'}(dirname "${'$'}DEST")"
-                if mv -n "${'$'}F" "${'$'}DEST" 2>/dev/null || mv "${'$'}F" "${'$'}DEST" 2>/dev/null; then
+                FINAL_DEST="${'$'}DEST"
+                if [ -e "${'$'}FINAL_DEST" ]; then
+                  DIR_PART="${'$'}(dirname "${'$'}DEST")"
+                  BASE_PART="${'$'}(basename "${'$'}DEST")"
+                  case "${'$'}BASE_PART" in
+                    *.*)
+                      STEM="${'$'}{BASE_PART%.*}"
+                      EXT=".${'$'}{BASE_PART##*.}"
+                      ;;
+                    *)
+                      STEM="${'$'}BASE_PART"
+                      EXT=""
+                      ;;
+                  esac
+                  IDX=1
+                  while [ -e "${'$'}DIR_PART/${'$'}STEM_${'$'}IDX${'$'}EXT" ] && [ "${'$'}IDX" -lt 10000 ]; do
+                    IDX=$((IDX + 1))
+                  done
+                  FINAL_DEST="${'$'}DIR_PART/${'$'}STEM_${'$'}IDX${'$'}EXT"
+                fi
+                if mv -n "${'$'}F" "${'$'}FINAL_DEST" 2>/dev/null; then
                   echo "MOVED_ONE"
                 fi
               done

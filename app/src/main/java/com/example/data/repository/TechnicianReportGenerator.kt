@@ -62,7 +62,7 @@ data class UnifiedTechnicianReport(
 
 /**
  * Generates a unified read-only Device Health Report combining all diagnostic modules.
- * Exports safely to `Android/media/com.rootingmaestro/exports/` via [MaestroStorage].
+ * Exports safely to `Android/media/com.aistudio.rootingmaestro.xkmvqp/exports/` via [MaestroStorage].
  */
 object TechnicianReportGenerator {
 

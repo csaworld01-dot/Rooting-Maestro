@@ -110,6 +110,44 @@ object SurviveUninstallBackupEngine {
         return loadArchivedModulesFromDir(dir)
     }
 
+    /**
+     * Streams module metadata & SHA-256 digests from disk without loading all module ZIP bytes
+     * into memory at once. Returns metadata entries paired with their local ZIP file paths.
+     */
+    fun loadArchivedModuleFiles(context: Context): Pair<List<BackupModuleEntry>, Map<String, File>> {
+        val dir = moduleArchiveDir(context)
+        if (!dir.exists() || !dir.isDirectory) return emptyList<BackupModuleEntry>() to emptyMap()
+        val entries = mutableListOf<BackupModuleEntry>()
+        val fileMap = linkedMapOf<String, File>()
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".zip") }
+            .orEmpty()
+            .sortedBy { it.name.lowercase() }
+            .forEach { zipFile ->
+                if (zipFile.length() <= 0L) return@forEach
+                val rawId = zipFile.name.removeSuffix(".zip")
+                val safeId = sanitizeId(rawId)
+                val hash = runCatching { sha256HexOfFile(zipFile) }.getOrNull() ?: return@forEach
+                val metaFile = File(dir, "$rawId.meta.json")
+                val meta = runCatching {
+                    if (metaFile.exists()) JSONObject(metaFile.readText(Charsets.UTF_8)) else null
+                }.getOrNull()
+                val zipPath = "$ENTRY_MODULES_ZIP_DIR$safeId.zip"
+                entries.add(
+                    BackupModuleEntry(
+                        moduleId = safeId,
+                        displayName = meta?.optString("displayName")?.takeIf { it.isNotBlank() } ?: safeId,
+                        version = meta?.optString("version")?.takeIf { it.isNotBlank() } ?: "?",
+                        zipEntryPath = zipPath,
+                        sha256Hex = hash,
+                        sizeBytes = zipFile.length(),
+                        isDisabled = meta?.optBoolean("isDisabled", false) ?: false
+                    )
+                )
+                fileMap[zipPath] = zipFile
+            }
+        return entries to fileMap
+    }
+
     internal fun loadArchivedModulesFromDir(dir: File): Pair<List<BackupModuleEntry>, Map<String, ByteArray>> {
         if (!dir.exists() || !dir.isDirectory) return emptyList<BackupModuleEntry>() to emptyMap()
         val entries = mutableListOf<BackupModuleEntry>()
@@ -201,7 +239,7 @@ object SurviveUninstallBackupEngine {
                     category = "Modules",
                     name = "${mod.displayName} (${mod.version})",
                     expected = "sha256:${actualHash.take(10)}",
-                    actual = "verified on disk",
+                    actual = "archived in app (ready to flash)",
                     status = RestoreItemStatus.VERIFIED
                 )
             } else {
@@ -484,68 +522,229 @@ object SurviveUninstallBackupEngine {
     }
 
     /**
+     * Streaming backup writer that avoids holding large module ZIPs or the finished archive
+     * in memory. Uses disk-backed [moduleFiles] when provided, falling back to [bundle.moduleZipBytes].
+     */
+    fun writeBackupZipToFile(
+        bundle: BackupBundle,
+        outFile: File,
+        moduleFiles: Map<String, File> = emptyMap(),
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val scope = bundle.manifest.scope
+        val includeSettings = scope == BackupScope.ALL || scope == BackupScope.SETTINGS
+        val includeModules = scope == BackupScope.ALL || scope == BackupScope.MODULES
+        val includeGameBooster = scope == BackupScope.ALL || scope == BackupScope.GAME_BOOSTER
+
+        val jsonEntries = linkedMapOf<String, ByteArray>()
+        var settingCount = 0
+        var profileCount = 0
+        var moduleCount = 0
+
+        if (includeSettings) {
+            bundle.settings?.let {
+                jsonEntries[ENTRY_SETTINGS] = encodeSettings(it).toByteArray(Charsets.UTF_8)
+                settingCount += 10
+            }
+            bundle.checklist?.let {
+                jsonEntries[ENTRY_CHECKLIST] = encodeChecklist(it).toByteArray(Charsets.UTF_8)
+                settingCount += 2
+            }
+            bundle.suPolicies?.let {
+                jsonEntries[ENTRY_SU_POLICIES] = encodeSuPolicies(it).toByteArray(Charsets.UTF_8)
+                settingCount += 1
+            }
+            bundle.fileManagerPrefs?.let {
+                jsonEntries[ENTRY_FILE_MANAGER] = encodeFileManagerPrefs(it).toByteArray(Charsets.UTF_8)
+                settingCount += 1
+            }
+            bundle.secretLab?.let {
+                jsonEntries[ENTRY_SECRET_LAB] = encodeSecretLab(it).toByteArray(Charsets.UTF_8)
+                settingCount += 1
+            }
+        }
+
+        if (includeGameBooster && bundle.gameBoosterProfilesJson != null) {
+            val gbObj = JSONObject().apply {
+                put("profilesJson", bundle.gameBoosterProfilesJson)
+                put("logsJson", bundle.gameBoosterLogsJson.orEmpty())
+            }
+            jsonEntries[ENTRY_GAME_BOOSTER] = gbObj.toString().toByteArray(Charsets.UTF_8)
+            profileCount = countGameBoosterProfiles(bundle.gameBoosterProfilesJson)
+        }
+
+        val checksums = linkedMapOf<String, String>()
+        val moduleSources = linkedMapOf<String, Any>() // File or ByteArray
+        if (includeModules) {
+            val arr = JSONArray()
+            bundle.modules.forEach { mod ->
+                val safePath = normalizeEntryPath(mod.zipEntryPath) ?: return@forEach
+                val fileSrc = moduleFiles[mod.zipEntryPath]
+                val byteSrc = bundle.moduleZipBytes[mod.zipEntryPath]
+                val hash: String
+                val size: Long
+                when {
+                    fileSrc != null && fileSrc.exists() && fileSrc.isFile -> {
+                        hash = sha256HexOfFile(fileSrc)
+                        size = fileSrc.length()
+                        moduleSources[safePath] = fileSrc
+                    }
+                    byteSrc != null -> {
+                        hash = sha256Hex(byteSrc)
+                        size = byteSrc.size.toLong()
+                        moduleSources[safePath] = byteSrc
+                    }
+                    else -> return@forEach
+                }
+                checksums[safePath] = hash
+                arr.put(
+                    JSONObject().apply {
+                        put("moduleId", sanitizeId(mod.moduleId))
+                        put("displayName", mod.displayName)
+                        put("version", mod.version)
+                        put("zipEntryPath", safePath)
+                        put("sha256Hex", hash)
+                        put("sizeBytes", size)
+                        put("isDisabled", mod.isDisabled)
+                    }
+                )
+                moduleCount++
+            }
+            jsonEntries[ENTRY_MODULES_INDEX] = arr.toString().toByteArray(Charsets.UTF_8)
+        }
+
+        jsonEntries.forEach { (name, bytes) -> checksums[name] = sha256Hex(bytes) }
+
+        val manifest = bundle.manifest.copy(
+            formatVersion = BACKUP_FORMAT_VERSION,
+            createdAtMs = nowMs,
+            entryChecksums = checksums,
+            moduleCount = moduleCount,
+            settingCount = settingCount,
+            profileCount = profileCount
+        )
+        val manifestBytes = encodeManifest(manifest).toByteArray(Charsets.UTF_8)
+
+        outFile.parentFile?.mkdirs()
+        ZipOutputStream(outFile.outputStream().buffered()).use { zos ->
+            zos.putNextEntry(ZipEntry(ENTRY_MANIFEST))
+            zos.write(manifestBytes)
+            zos.closeEntry()
+
+            jsonEntries.forEach { (name, bytes) ->
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(bytes)
+                zos.closeEntry()
+            }
+
+            moduleSources.forEach { (name, src) ->
+                zos.putNextEntry(ZipEntry(name))
+                when (src) {
+                    is File -> src.inputStream().buffered().use { it.copyTo(zos) }
+                    is ByteArray -> zos.write(src)
+                }
+                zos.closeEntry()
+            }
+        }
+    }
+
+    /**
      * Exports a backup archive to `Downloads/MaestroBackup/<fileName>` with MediaStore on API 29+
      * (no storage permissions needed) or direct Downloads folder on API 24–28.
+     * Streams directly via a temp file to avoid OOM on large module archives.
      */
     suspend fun exportToDownloads(
         context: Context,
         bundle: BackupBundle,
         isAutoBackup: Boolean = false,
+        moduleFiles: Map<String, File> = emptyMap(),
         nowMs: Long = System.currentTimeMillis()
     ): Result<BackupExportResult> = withContext(Dispatchers.IO) {
-        runCatching {
-            val zipBytes = createBackupZipBytes(bundle.copy(manifest = bundle.manifest.copy(isAutoBackup = isAutoBackup)), nowMs)
-            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(nowMs))
-            val fileName = if (isAutoBackup) {
-                "$AUTO_BACKUP_PREFIX$stamp$BACKUP_EXTENSION"
-            } else {
-                "${bundle.manifest.scope.filePrefix}-$stamp$BACKUP_EXTENSION"
-            }
+        val tempZip = File(context.cacheDir, "maestro_export_${nowMs}_${System.nanoTime()}.tmp")
+        try {
+            runCatching {
+                writeBackupZipToFile(
+                    bundle = bundle.copy(manifest = bundle.manifest.copy(isAutoBackup = isAutoBackup)),
+                    outFile = tempZip,
+                    moduleFiles = moduleFiles,
+                    nowMs = nowMs
+                )
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date(nowMs))
+                val fileName = if (isAutoBackup) {
+                    "$AUTO_BACKUP_PREFIX$stamp$BACKUP_EXTENSION"
+                } else {
+                    "${bundle.manifest.scope.filePrefix}-$stamp$BACKUP_EXTENSION"
+                }
+                val zipSize = tempZip.length()
 
-            if (isAutoBackup) {
-                val (localAuto, _) = writeAutoBackupAndPrune(autoBackupDir(context), zipBytes, nowMs, MAX_AUTO_BACKUPS)
-                // Best-effort mirror to Downloads/MaestroBackup so user can also grab it after uninstall
-                val mirrorLocation = writeToPublicDownloads(context, fileName, zipBytes).getOrNull()
-                return@runCatching BackupExportResult(
+                if (isAutoBackup) {
+                    val (localAuto, _) = writeAutoBackupFileAndPrune(autoBackupDir(context), tempZip, fileName, MAX_AUTO_BACKUPS)
+                    // Best-effort mirror to Downloads/MaestroBackup and prune old public auto-backups
+                    val mirrorLocation = writeFileToPublicDownloads(context, fileName, tempZip).getOrNull()
+                    if (mirrorLocation != null) {
+                        prunePublicDownloadsAutoBackups(context, MAX_AUTO_BACKUPS)
+                    }
+                    return@runCatching BackupExportResult(
+                        scope = bundle.manifest.scope,
+                        fileName = localAuto.name,
+                        locationDisplay = mirrorLocation ?: "Downloads/$DOWNLOADS_SUBFOLDER/${localAuto.name}",
+                        sizeBytes = zipSize,
+                        moduleCount = bundle.modules.size,
+                        settingCount = countSettingsInBundle(bundle),
+                        profileCount = countGameBoosterProfiles(bundle.gameBoosterProfilesJson),
+                        createdAtMs = nowMs,
+                        isAutoBackup = true,
+                        warning = if (mirrorLocation == null) "Saved auto-backup in app storage (Downloads mirror unavailable)." else null
+                    )
+                }
+
+                val saved = writeFileToPublicDownloads(context, fileName, tempZip)
+                val (location, warning) = saved.fold(
+                    onSuccess = { it to null },
+                    onFailure = {
+                        val fallbackDir = MaestroStorage.resolveWritableDir(context, MaestroStorage.SUB_BACKUPS)
+                        val dst = File(fallbackDir.dir, fileName)
+                        tempZip.copyTo(dst, overwrite = true)
+                        dst.absolutePath to "Downloads/$DOWNLOADS_SUBFOLDER unavailable; saved to ${dst.absolutePath}."
+                    }
+                )
+                BackupExportResult(
                     scope = bundle.manifest.scope,
-                    fileName = localAuto.name,
-                    locationDisplay = mirrorLocation ?: "Downloads/$DOWNLOADS_SUBFOLDER/${localAuto.name}",
-                    sizeBytes = zipBytes.size.toLong(),
+                    fileName = fileName,
+                    locationDisplay = location,
+                    sizeBytes = zipSize,
                     moduleCount = bundle.modules.size,
                     settingCount = countSettingsInBundle(bundle),
                     profileCount = countGameBoosterProfiles(bundle.gameBoosterProfilesJson),
                     createdAtMs = nowMs,
-                    isAutoBackup = true,
-                    warning = if (mirrorLocation == null) "Saved auto-backup in app storage (Downloads mirror unavailable)." else null
+                    isAutoBackup = false,
+                    warning = warning
                 )
             }
-
-            val saved = writeToPublicDownloads(context, fileName, zipBytes)
-            val (location, warning) = saved.fold(
-                onSuccess = { it to null },
-                onFailure = {
-                    val fallbackDir = MaestroStorage.resolveWritableDir(context, MaestroStorage.SUB_BACKUPS)
-                    val dst = File(fallbackDir.dir, fileName)
-                    dst.writeBytes(zipBytes)
-                    dst.absolutePath to "Downloads/$DOWNLOADS_SUBFOLDER unavailable; saved to ${dst.absolutePath}."
-                }
-            )
-            BackupExportResult(
-                scope = bundle.manifest.scope,
-                fileName = fileName,
-                locationDisplay = location,
-                sizeBytes = zipBytes.size.toLong(),
-                moduleCount = bundle.modules.size,
-                settingCount = countSettingsInBundle(bundle),
-                profileCount = countGameBoosterProfiles(bundle.gameBoosterProfilesJson),
-                createdAtMs = nowMs,
-                isAutoBackup = false,
-                warning = warning
-            )
+        } finally {
+            runCatching { tempZip.delete() }
         }
     }
 
-    private fun writeToPublicDownloads(context: Context, fileName: String, bytes: ByteArray): Result<String> = runCatching {
+    private fun writeAutoBackupFileAndPrune(
+        targetDir: File,
+        sourceZip: File,
+        fileName: String,
+        maxKeep: Int = MAX_AUTO_BACKUPS
+    ): Pair<File, Int> {
+        targetDir.mkdirs()
+        val outFile = File(targetDir, fileName)
+        val tmp = File(targetDir, "$fileName.tmp")
+        sourceZip.copyTo(tmp, overwrite = true)
+        if (!tmp.renameTo(outFile)) {
+            sourceZip.copyTo(outFile, overwrite = true)
+            tmp.delete()
+        }
+        val remaining = pruneOldAutoBackups(targetDir, maxKeep)
+        return outFile to remaining
+    }
+
+    private fun writeFileToPublicDownloads(context: Context, fileName: String, sourceFile: File): Result<String> = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
             val relPath = "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOADS_SUBFOLDER"
@@ -558,8 +757,9 @@ object SurviveUninstallBackupEngine {
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: error("MediaStore could not create file in Downloads/$DOWNLOADS_SUBFOLDER")
             try {
-                resolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
-                    ?: error("Could not open output stream for $uri")
+                resolver.openOutputStream(uri)?.use { out ->
+                    sourceFile.inputStream().buffered().use { it.copyTo(out) }
+                } ?: error("Could not open output stream for $uri")
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
@@ -575,8 +775,45 @@ object SurviveUninstallBackupEngine {
                 error("Could not create Downloads/$DOWNLOADS_SUBFOLDER")
             }
             val outFile = File(dir, fileName)
-            outFile.writeBytes(bytes)
+            sourceFile.copyTo(outFile, overwrite = true)
             "Downloads/$DOWNLOADS_SUBFOLDER/$fileName"
+        }
+    }
+
+    private fun prunePublicDownloadsAutoBackups(context: Context, maxKeep: Int = MAX_AUTO_BACKUPS) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val projection = arrayOf(
+                    MediaStore.Downloads._ID,
+                    MediaStore.Downloads.DISPLAY_NAME,
+                    MediaStore.Downloads.RELATIVE_PATH
+                )
+                val selection = "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+                val args = arrayOf("$AUTO_BACKUP_PREFIX%$BACKUP_EXTENSION", "%${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOADS_SUBFOLDER%")
+                val items = mutableListOf<Pair<Long, String>>()
+                resolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    args,
+                    "${MediaStore.Downloads.DISPLAY_NAME} DESC"
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                    val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+                    while (cursor.moveToNext()) {
+                        items.add(cursor.getLong(idIdx) to cursor.getString(nameIdx).orEmpty())
+                    }
+                }
+                items.sortedByDescending { it.second }.drop(maxKeep).forEach { (id, _) ->
+                    val uri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString())
+                    runCatching { resolver.delete(uri, null, null) }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DOWNLOADS_SUBFOLDER)
+                pruneOldAutoBackups(dir, maxKeep)
+            }
         }
     }
 
@@ -801,7 +1038,7 @@ object SurviveUninstallBackupEngine {
         }
         return BackupManifest(
             formatVersion = o.getInt("formatVersion"),
-            appVersion = o.optString("appVersion", "1.3.9 Stable"),
+            appVersion = o.optString("appVersion", "1.3.9.1"),
             scope = BackupScope.fromId(o.optString("scope")),
             createdAtMs = o.optLong("createdAtMs", 0L),
             isAutoBackup = o.optBoolean("isAutoBackup", false),
@@ -968,4 +1205,17 @@ object SurviveUninstallBackupEngine {
         MessageDigest.getInstance("SHA-256")
             .digest(bytes)
             .joinToString("") { "%02x".format(it) }
+
+    fun sha256HexOfFile(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
 }

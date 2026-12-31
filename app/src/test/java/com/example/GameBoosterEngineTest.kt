@@ -1,5 +1,11 @@
 package com.example
 
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.os.Build
 import com.example.data.model.BoostLogEntry
 import com.example.data.model.BoostRestoreSnapshot
 import com.example.data.model.GameBoostMethod
@@ -18,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -169,7 +176,7 @@ class GameBoosterEngineTest {
             }
         )
         assertTrue(shizukuCmds.any { it.contains("pm trim-caches") })
-        assertTrue(shizukuCmds.any { it.contains("am kill-all") })
+        assertTrue(shizukuCmds.any { it.contains("am kill ") && !it.contains("am kill-all") && it.contains(cfg.packageName) })
         val decodedLogs = GameBoosterEngine.decodeLogs(GameBoosterEngine.encodeLogs(result.logEntries))
         assertEquals(result.logEntries.size, decodedLogs.size)
         assertNull(GameBoosterEngine.decodeSnapshot(""))
@@ -181,5 +188,113 @@ class GameBoosterEngineTest {
                 )
             ).size
         )
+    }
+
+    @Test
+    fun isAndroidGame_usesCategoryAndLegacyFlag_neverHardcodedHints() {
+        val catGame = ApplicationInfo().apply {
+            packageName = "com.studio.realrace"
+            name = "Real Race"
+            category = ApplicationInfo.CATEGORY_GAME
+        }
+        assertTrue(GameBoosterEngine.isAndroidGame(catGame, sdkInt = Build.VERSION_CODES.O))
+
+        val legacyFlagGame = ApplicationInfo().apply {
+            packageName = "com.studio.oldgame"
+            @Suppress("DEPRECATION")
+            flags = ApplicationInfo.FLAG_IS_GAME
+        }
+        assertTrue(GameBoosterEngine.isAndroidGame(legacyFlagGame, sdkInt = Build.VERSION_CODES.N))
+
+        // App whose name/package matches old hardcoded hints must NOT be marked as a game without Android flags
+        val hintOnlyApp = ApplicationInfo().apply {
+            packageName = "com.example.pubg.game.unity.guide"
+            category = ApplicationInfo.CATEGORY_UNDEFINED
+            flags = 0
+        }
+        assertFalse(GameBoosterEngine.isAndroidGame(hintOnlyApp, sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE))
+    }
+
+    @Test
+    fun loadLaunchableApps_showsUserAppsAndRealGames_excludesCameraAndPlayStore() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val shadowPm = Shadows.shadowOf(context.packageManager)
+
+        fun registerApp(
+            pkg: String,
+            label: String,
+            category: Int = ApplicationInfo.CATEGORY_UNDEFINED,
+            flags: Int = 0,
+            launchable: Boolean = true
+        ) {
+            val appInfo = ApplicationInfo().apply {
+                packageName = pkg
+                nonLocalizedLabel = label
+                this.category = category
+                this.flags = flags
+            }
+            val launcherActivity = if (launchable) {
+                ActivityInfo().apply {
+                    packageName = pkg
+                    name = "$pkg.MainActivity"
+                    applicationInfo = appInfo
+                    exported = true
+                }
+            } else null
+            val pkgInfo = PackageInfo().apply {
+                packageName = pkg
+                applicationInfo = appInfo
+                if (launcherActivity != null) {
+                    activities = arrayOf(launcherActivity)
+                }
+            }
+            shadowPm.installPackage(pkgInfo)
+            if (launcherActivity != null) {
+                val resolve = android.content.pm.ResolveInfo().apply {
+                    activityInfo = launcherActivity
+                }
+                val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setPackage(pkg)
+                }
+                @Suppress("DEPRECATION")
+                shadowPm.addResolveInfoForIntent(launcherIntent, resolve)
+            }
+        }
+
+        // System apps that MUST NOT appear
+        registerApp("com.android.camera", "Camera", flags = ApplicationInfo.FLAG_SYSTEM)
+        registerApp("com.android.vending", "Play Store", flags = ApplicationInfo.FLAG_SYSTEM)
+        registerApp("com.oplus.phonemanager", "Phone Manager", flags = ApplicationInfo.FLAG_SYSTEM)
+
+        // User-installed non-game app (even with "game" in name -> NOT a game!)
+        registerApp("com.example.gamelauncher.notes", "Game Notes")
+
+        // Real user-installed Android game (CATEGORY_GAME)
+        registerApp("com.example.realgame", "Real Racing Arena", category = ApplicationInfo.CATEGORY_GAME)
+
+        // Real user-installed legacy game (FLAG_IS_GAME)
+        @Suppress("DEPRECATION")
+        registerApp("com.example.classic", "Classic Chess", flags = ApplicationInfo.FLAG_IS_GAME)
+
+        // Non-launchable service app (MUST NOT appear)
+        registerApp("com.example.headless", "Headless Service", launchable = false)
+
+        val allApps = GameBoosterEngine.loadLaunchableApps(context)
+        val pkgNames = allApps.map { it.packageName }
+
+        assertTrue("Real game should appear in All Apps", "com.example.realgame" in pkgNames)
+        assertTrue("Legacy game should appear in All Apps", "com.example.classic" in pkgNames)
+        assertTrue("User non-game app should appear in All Apps", "com.example.gamelauncher.notes" in pkgNames)
+        assertFalse("Camera system app must not appear", "com.android.camera" in pkgNames)
+        assertFalse("Play Store system app must not appear", "com.android.vending" in pkgNames)
+        assertFalse("Phone Manager system app must not appear", "com.oplus.phonemanager" in pkgNames)
+        assertFalse("Non-launchable app must not appear", "com.example.headless" in pkgNames)
+
+        val gamesOnly = allApps.filter { it.isGame }.map { it.packageName }
+        assertEquals(setOf("com.example.realgame", "com.example.classic"), gamesOnly.toSet())
+        assertFalse("Hint-only app must not appear in Games Only", "com.example.gamelauncher.notes" in gamesOnly)
+        assertFalse("Camera must not appear in Games Only", "com.android.camera" in gamesOnly)
+        assertFalse("Play Store must not appear in Games Only", "com.android.vending" in gamesOnly)
     }
 }

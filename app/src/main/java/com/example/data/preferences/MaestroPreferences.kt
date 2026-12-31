@@ -226,8 +226,10 @@ class MaestroPreferences(private val context: Context) {
             }
             bundle.secretLab?.let { lab ->
                 prefs[Keys.DEV_FLAG_UNLOCKED] = lab.devFlagUnlocked
-                prefs[Keys.BIOS_PALETTE] = BiosPaletteMode.fromId(lab.biosPaletteModeId).id
-                prefs[Keys.BIOS_SCANLINES] = lab.biosScanlinesEnabled
+                if (bundle.settings == null) {
+                    prefs[Keys.BIOS_PALETTE] = BiosPaletteMode.fromId(lab.biosPaletteModeId).id
+                    prefs[Keys.BIOS_SCANLINES] = lab.biosScanlinesEnabled
+                }
             }
             bundle.gameBoosterProfilesJson?.let { json ->
                 prefs[Keys.GB_PROFILES] = json

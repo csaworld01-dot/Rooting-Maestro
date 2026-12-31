@@ -143,7 +143,11 @@ object RootDebloaterManager {
             return@withContext Result.failure(IllegalArgumentException("Invalid package name"))
         }
         val out = runSuScriptCompat(suPath, "pm uninstall --user 0 $packageName 2>&1", timeoutSec = 20L)
-        if (out.stdout.contains("Success", ignoreCase = true) || out.exitCode == 0) {
+        val combined = "${out.stdout}\n${out.stderr}"
+        val hasFailure = combined.contains("Failure", ignoreCase = true) ||
+            combined.contains("Error", ignoreCase = true) ||
+            combined.contains("not installed for", ignoreCase = true)
+        if (!hasFailure && (out.stdout.contains("Success", ignoreCase = true) || out.exitCode == 0)) {
             Result.success("Uninstalled $packageName for user 0")
         } else {
             Result.failure(IllegalStateException(out.stdout.ifBlank { out.stderr.ifBlank { "Uninstall failed" } }))
@@ -160,9 +164,17 @@ object RootDebloaterManager {
             "pm enable --user 0 ${entry.packageName} 2>&1 || pm enable ${entry.packageName} 2>&1"
         }
         val out = runSuScriptCompat(suPath, cmd, timeoutSec = 20L)
-        val ok = out.exitCode == 0 ||
-            out.stdout.contains("enabled", ignoreCase = true) ||
-            out.stdout.contains("installed for user", ignoreCase = true)
+        val combined = "${out.stdout}\n${out.stderr}"
+        val hasFailure = combined.contains("Failure", ignoreCase = true) ||
+            combined.contains("could not be enabled", ignoreCase = true) ||
+            combined.contains("not enabled", ignoreCase = true) ||
+            combined.contains("Exception", ignoreCase = true) ||
+            combined.contains("doesn't exist", ignoreCase = true)
+        val ok = !hasFailure && (
+            out.exitCode == 0 ||
+                out.stdout.contains("new state: enabled", ignoreCase = true) ||
+                out.stdout.contains("installed for user", ignoreCase = true)
+            )
         if (ok) {
             Result.success("Restored ${entry.packageName}")
         } else {

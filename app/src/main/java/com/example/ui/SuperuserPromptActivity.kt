@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,9 +46,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.repository.MaestroSuEngine
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.RootingMaestroTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Entry point launched directly by `maestrod` whenever an app calls `su`.
@@ -60,13 +64,27 @@ import kotlinx.coroutines.withContext
  */
 class SuperuserPromptActivity : ComponentActivity() {
 
+    companion object {
+        // Shared managed scope so preview enrichment survives immediate finish() without spawning raw threads.
+        private val previewScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handlePromptIntent(intent)
+    }
 
-        val reqId = intent?.getStringExtra(SuperuserPromptNotifier.EXTRA_REQ_ID).orEmpty()
-        val callerUid = intent?.getIntExtra(SuperuserPromptNotifier.EXTRA_CALLER_UID, -1) ?: -1
-        val token = intent?.getStringExtra(SuperuserPromptNotifier.EXTRA_TOKEN).orEmpty()
-        val showDialog = intent?.getBooleanExtra(SuperuserPromptNotifier.EXTRA_SHOW_DIALOG, false) ?: false
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePromptIntent(intent)
+    }
+
+    private fun handlePromptIntent(incomingIntent: Intent?) {
+        val reqId = incomingIntent?.getStringExtra(SuperuserPromptNotifier.EXTRA_REQ_ID).orEmpty()
+        val callerUid = incomingIntent?.getIntExtra(SuperuserPromptNotifier.EXTRA_CALLER_UID, -1) ?: -1
+        val token = incomingIntent?.getStringExtra(SuperuserPromptNotifier.EXTRA_TOKEN).orEmpty()
+        val showDialog = incomingIntent?.getBooleanExtra(SuperuserPromptNotifier.EXTRA_SHOW_DIALOG, false) ?: false
 
         // Activity is exported so maestrod can launch it via `am start`; reject malformed
         // or missing extras immediately. Real authorization is enforced by maestrod via
@@ -91,9 +109,11 @@ class SuperuserPromptActivity : ComponentActivity() {
                 commandPreview = "Fetching command…"
             )
             if (posted) {
-                // Enrich the notification silently with the exact command preview.
-                Thread({
-                    val cmd = MaestroSuEngine.fetchPromptCommandOverSocket(reqId, token)
+                // Enrich the notification silently with the exact command preview on a managed IO scope.
+                previewScope.launch {
+                    val cmd = withTimeoutOrNull(10_000L) {
+                        MaestroSuEngine.fetchPromptCommandOverSocket(reqId, token)
+                    } ?: "su root command"
                     if (SuperuserPromptNotifier.isRequestActive(reqId)) {
                         SuperuserPromptNotifier.postPromptNotification(
                             context = appCtx,
@@ -106,7 +126,7 @@ class SuperuserPromptActivity : ComponentActivity() {
                             onlyAlertOnce = true
                         )
                     }
-                }, "maestro-su-cmd-preview").start()
+                }
 
                 @Suppress("DEPRECATION")
                 overridePendingTransition(0, 0)

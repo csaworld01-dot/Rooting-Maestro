@@ -175,7 +175,7 @@ object AndroidApiCompatEngine {
                 id = "scoped_storage",
                 name = "Scoped Storage Awareness",
                 minApi = 29,
-                activeBehavior = "Android/media/com.rootingmaestro & SAF picker",
+                activeBehavior = "Android/media/com.aistudio.rootingmaestro.xkmvqp & SAF picker",
                 fallbackBehavior = "Legacy direct filesystem backup paths"
             ),
             row(

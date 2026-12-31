@@ -109,8 +109,8 @@ object KernelSelinuxInspector {
         """.trimIndent()
 
         val useRoot = !suPath.isNullOrBlank()
-        val out = if (useRoot) {
-            runSuScriptCompat(suPath!!, script, timeoutSec = 12L)
+        val out = if (!suPath.isNullOrBlank()) {
+            runSuScriptCompat(suPath, script, timeoutSec = 12L)
         } else {
             runShScriptCompat(script, timeoutSec = 12L)
         }

@@ -130,7 +130,7 @@ fun BiosLifeSaverMenuScreen(
                     modifier = Modifier.testTag("bios_lifesaver_vault")
                 )
                 Text(
-                    text = "   Dumps boot/init_boot, recovery, vbmeta & dtbo to Android/media/com.rootingmaestro/backups/ with size & SHA-256 check.",
+                    text = "   Dumps boot/init_boot, recovery, vbmeta & dtbo to Android/media/com.aistudio.rootingmaestro.xkmvqp/backups/ with size & SHA-256 check.",
                     style = BiosTextStyles.BodyCompact,
                     color = AwardBiosColors.VgaCyan
                 )

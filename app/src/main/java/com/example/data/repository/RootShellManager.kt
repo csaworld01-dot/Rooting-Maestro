@@ -776,7 +776,17 @@ class RootShellManager(private val context: Context) {
                         when {
                             normalized == "module.prop" && !entry.isDirectory -> {
                                 hasModuleProp = true
-                                val content = zis.bufferedReader(Charsets.UTF_8).readText()
+                                val buf = ByteArray(4096)
+                                val baos = java.io.ByteArrayOutputStream()
+                                var readTotal = 0
+                                val maxPropBytes = 256 * 1024
+                                while (readTotal < maxPropBytes) {
+                                    val n = zis.read(buf, 0, minOf(buf.size, maxPropBytes - readTotal))
+                                    if (n <= 0) break
+                                    baos.write(buf, 0, n)
+                                    readTotal += n
+                                }
+                                val content = String(baos.toByteArray(), Charsets.UTF_8)
                                 rawPropText = content
                                 runCatching { props.load(content.reader()) }
                             }
@@ -921,10 +931,13 @@ class RootShellManager(private val context: Context) {
             runCatching {
                 BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
                     val buf = CharArray(2048)
-                    while (stdoutBuf.length < MAX_OUTPUT_CHARS) {
+                    while (true) {
                         val n = reader.read(buf)
                         if (n <= 0) break
-                        stdoutBuf.append(buf, 0, n)
+                        val remaining = MAX_OUTPUT_CHARS - stdoutBuf.length
+                        if (remaining > 0) {
+                            stdoutBuf.append(buf, 0, minOf(n, remaining))
+                        }
                     }
                 }
             }
@@ -933,10 +946,13 @@ class RootShellManager(private val context: Context) {
             runCatching {
                 BufferedReader(InputStreamReader(process.errorStream)).use { reader ->
                     val buf = CharArray(2048)
-                    while (stderrBuf.length < MAX_OUTPUT_CHARS) {
+                    while (true) {
                         val n = reader.read(buf)
                         if (n <= 0) break
-                        stderrBuf.append(buf, 0, n)
+                        val remaining = MAX_OUTPUT_CHARS - stderrBuf.length
+                        if (remaining > 0) {
+                            stderrBuf.append(buf, 0, minOf(n, remaining))
+                        }
                     }
                 }
             }

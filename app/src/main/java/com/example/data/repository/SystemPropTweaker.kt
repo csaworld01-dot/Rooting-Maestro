@@ -32,12 +32,12 @@ object SystemPropTweaker {
     const val CUSTOM_PROP_FILE = "/data/adb/maestro/props/custom.prop"
     const val SERVICE_HOOK_PATH = "/data/adb/service.d/08-maestro-props.sh"
 
-    private val SAFE_KEY_REGEX = Regex("^[A-Za-z0-9._-]+$")
+    private val SAFE_KEY_REGEX = Regex("^[A-Za-z0-9._][A-Za-z0-9._-]*$")
     private val GETPROP_LINE_REGEX = Regex("^\\[([^\\]]+)]\\s*:\\s*\\[(.*)]$")
     private val SAFE_BACKUP_NAME_REGEX = Regex("^props_[0-9_]+\\.bak$")
 
     internal fun isValidPropKey(key: String): Boolean =
-        key.length in 1..128 && SAFE_KEY_REGEX.matches(key)
+        key.length in 1..128 && !key.startsWith("-") && SAFE_KEY_REGEX.matches(key)
 
     internal fun parseGetpropOutput(stdout: String): List<SystemPropEntry> {
         val result = mutableListOf<SystemPropEntry>()
@@ -131,7 +131,7 @@ object SystemPropTweaker {
             """
             mkdir -p /data/adb/maestro/props /data/adb/service.d
             touch "$CUSTOM_PROP_FILE"
-            grep -v "^${key.replace(".", "\\.")}=" "$CUSTOM_PROP_FILE" > "$CUSTOM_PROP_FILE.tmp" 2>/dev/null || true
+            grep -v -- "^${key.replace(".", "\\.")}=" "$CUSTOM_PROP_FILE" > "$CUSTOM_PROP_FILE.tmp" 2>/dev/null || true
             printf '%s=%s\n' $qKey $qVal >> "$CUSTOM_PROP_FILE.tmp"
             mv -f "$CUSTOM_PROP_FILE.tmp" "$CUSTOM_PROP_FILE"
             chmod 644 "$CUSTOM_PROP_FILE"

@@ -134,9 +134,8 @@ object SuConflictDoctor {
             done
         """.trimIndent()
 
-        val useRoot = !suPath.isNullOrBlank()
-        val out = if (useRoot) {
-            runSuScriptCompat(suPath!!, script, timeoutSec = 15L)
+        val out = if (!suPath.isNullOrBlank()) {
+            runSuScriptCompat(suPath, script, timeoutSec = 15L)
         } else {
             runShScriptCompat(script, timeoutSec = 15L)
         }
@@ -196,7 +195,7 @@ object SuConflictDoctor {
             binaries = binaries,
             daemonStates = daemons,
             warnings = evaluateConflicts(winner, binaries, daemons),
-            scannedWithRoot = useRoot && out.exitCode == 0
+            scannedWithRoot = !suPath.isNullOrBlank() && out.exitCode == 0
         )
     }
 }

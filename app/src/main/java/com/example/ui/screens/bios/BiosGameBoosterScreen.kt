@@ -53,6 +53,8 @@ fun BiosGameBoosterScreen(
     val gb = state.gameBooster
     val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
     var showLogs by rememberSaveable { mutableStateOf(false) }
+    var gamesOnly by rememberSaveable { mutableStateOf(false) }
+    val visibleApps = if (gamesOnly) gb.apps.filter { it.isGame } else gb.apps
 
     Column(
         modifier = modifier
@@ -118,14 +120,24 @@ fun BiosGameBoosterScreen(
                 BiosDoubleDivider()
 
                 if (!showLogs) {
-                    if (gb.apps.isEmpty()) {
+                    BiosActionBar(
+                        label = if (gamesOnly) "[FILTER: GAMES ONLY (${visibleApps.size})]" else "[FILTER: ALL APPS (${gb.apps.size})]",
+                        highlight = gamesOnly,
+                        onClick = { gamesOnly = !gamesOnly },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (visibleApps.isEmpty()) {
                         Text(
-                            text = if (gb.busy) "SCANNING INSTALLED APPS..." else "TAP [SCAN] TO LOAD APPS/GAMES",
+                            text = when {
+                                gb.busy -> "SCANNING INSTALLED APPS..."
+                                gamesOnly -> "NO ANDROID CATEGORY_GAME / FLAG_IS_GAME APPS FOUND"
+                                else -> "TAP [SCAN] TO LOAD APPS/GAMES"
+                            },
                             style = BiosTextStyles.BodyCompact,
                             color = AwardBiosColors.VgaLightGray
                         )
                     } else {
-                        gb.apps.take(40).forEach { app ->
+                        visibleApps.forEach { app ->
                             val cfg = gb.profiles[app.packageName]
                             val profile = cfg?.profile ?: GameBoostProfile.BALANCED
                             val nextProfile = GameBoostProfile.entries[(profile.ordinal + 1) % GameBoostProfile.entries.size]
@@ -147,9 +159,9 @@ fun BiosGameBoosterScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "${if (app.isLikelyGame) "*" else " "}${app.appLabel}",
+                                        text = if (app.isGame) "[GAME] ${app.appLabel}" else app.appLabel,
                                         style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
-                                        color = if (app.isLikelyGame) AwardBiosColors.VgaGreen else AwardBiosColors.VgaWhite,
+                                        color = if (app.isGame) AwardBiosColors.VgaGreen else AwardBiosColors.VgaWhite,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

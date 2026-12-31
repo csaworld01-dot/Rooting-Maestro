@@ -1,15 +1,14 @@
 package com.example.ui.screens.aptio
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,17 +16,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,17 +33,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.data.model.BackupScope
 import com.example.data.model.MaterialTab
 import com.example.data.model.RootEngine
 import com.example.data.model.ShellExecutionBackend
 import com.example.data.model.UiDesignMode
 import com.example.data.model.UserRole
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.MaestroUiState
 import com.example.ui.viewmodel.MaestroViewModel
 
@@ -67,22 +57,30 @@ fun AptioSetupShell(
     var activeSubmenu by rememberSaveable { mutableStateOf<AptioSubmenu?>(null) }
     var activeDialog by rememberSaveable { mutableStateOf<AptioDialogType?>(null) }
     var dialogFocusYes by rememberSaveable { mutableStateOf(true) }
-    var statusNotice by remember { mutableStateOf<String?>(null) }
+    var statusNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    val leftScrollState = rememberScrollState()
 
     val headerPairs = remember(state, activeTab) { AptioMenuBuilder.headerPairs(state, activeTab) }
     val menuItems = remember(state, activeTab) { AptioMenuBuilder.itemsForTab(state, activeTab) }
     val safeSelectedIndex = selectedRowIndex.coerceIn(0, (menuItems.size - 1).coerceAtLeast(0))
     val activeItem = menuItems.getOrNull(safeSelectedIndex)
 
-    val liveHelpText = remember(activeSubmenu, activeItem, statusNotice) {
+    val liveHelpText = remember(activeSubmenu, activeItem, statusNotice, activeTab) {
         when {
             statusNotice != null -> statusNotice.orEmpty()
             activeSubmenu == AptioSubmenu.GENERAL_HELP ->
-                "Navigate screens using Left/Right arrows or tap top tabs. Move between items with Up/Down. Press Enter to execute or toggle options. Press F10 to Save & Exit, or ESC to close popups."
+                "Navigate screens using Left/Right keys or tap top tabs. Move between items with Up/Down. Press Enter to execute or toggle options. Press F9 for Optimized Defaults, F10 to Save & Exit, or ESC to close popups."
             activeSubmenu != null ->
                 "Viewing ${activeSubmenu?.title}. Press ESC or tap [Back] to return to the ${activeTab.label} menu."
             else -> activeItem?.helpText ?: "Select an item to view details."
         }
+    }
+
+    fun selectTab(tab: AptioTab) {
+        activeSubmenu = null
+        statusNotice = null
+        activeTab = tab
+        selectedRowIndex = 0
     }
 
     fun switchTab(delta: Int) {
@@ -90,12 +88,9 @@ fun AptioSetupShell(
             dialogFocusYes = !dialogFocusYes
             return
         }
-        activeSubmenu = null
-        statusNotice = null
         val tabs = AptioTab.entries
         val next = (activeTab.ordinal + delta + tabs.size) % tabs.size
-        activeTab = tabs[next]
-        selectedRowIndex = 0
+        selectTab(tabs[next])
     }
 
     fun moveSelection(delta: Int) {
@@ -150,7 +145,11 @@ fun AptioSetupShell(
                 if (state.shizukuState.installed && !state.shizukuState.isReady) {
                     viewModel.requestShizukuPermission()
                 }
-                statusNotice = if (state.shizukuState.isReady) "Shizuku ready (uid=${state.shizukuState.serverUid})." else "Checked Shizuku binder status."
+                statusNotice = if (state.shizukuState.isReady) {
+                    "Shizuku ready (uid=${state.shizukuState.serverUid})."
+                } else {
+                    "Checked Shizuku binder status."
+                }
             }
             AptioRowAction.RUN_ID_CHECK -> {
                 viewModel.runShellCommand("id")
@@ -170,9 +169,7 @@ fun AptioSetupShell(
                 viewModel.refreshGameBoosterTemp()
                 activeSubmenu = AptioSubmenu.GAME_BOOSTER
             }
-            AptioRowAction.OPEN_BACKUP_RESTORE -> {
-                activeSubmenu = AptioSubmenu.BACKUP_RESTORE
-            }
+            AptioRowAction.OPEN_BACKUP_RESTORE -> activeSubmenu = AptioSubmenu.BACKUP_RESTORE
             AptioRowAction.OPEN_BOOT_IMAGE_PICKER -> onPickImageFile()
             AptioRowAction.OPEN_MODULE_ZIP_PICKER -> onPickModuleZip()
             AptioRowAction.OPEN_GUIDE_STEPS -> activeSubmenu = AptioSubmenu.GUIDE_STEPS
@@ -248,867 +245,389 @@ fun AptioSetupShell(
         activeItem?.let { executeAction(it) }
     }
 
+    fun handleF1() {
+        activeSubmenu = if (activeSubmenu == AptioSubmenu.GENERAL_HELP) null else AptioSubmenu.GENERAL_HELP
+    }
+
+    fun handleF9() {
+        dialogFocusYes = true
+        activeDialog = AptioDialogType.LOAD_DEFAULTS
+    }
+
+    fun handleF10() {
+        dialogFocusYes = true
+        activeDialog = AptioDialogType.SAVE_AND_EXIT
+    }
+
+    fun handleRowTap(idx: Int, item: AptioMenuItem) {
+        if (selectedRowIndex == idx) {
+            executeAction(item)
+        } else {
+            selectedRowIndex = idx
+            statusNotice = null
+        }
+    }
+
     BackHandler { handleEsc() }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(AptioColors.RoyalBlue)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("aptio_setup_shell")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Top Header Bar (Full Width, #0000AA with centered #FFFFFF text)
-            Box(
+        val isLandscape = maxWidth > maxHeight
+
+        val callbacks = AptioShellCallbacks(
+            onSelectTab = ::selectTab,
+            onSwitchTab = ::switchTab,
+            onMoveSelection = ::moveSelection,
+            onRowTap = ::handleRowTap,
+            onF1 = ::handleF1,
+            onF9 = ::handleF9,
+            onF10 = ::handleF10,
+            onEnter = ::handleEnter,
+            onEsc = ::handleEsc,
+            onToggleStep = { viewModel.toggleStepCompleted(it) },
+            onOpenGameBoosterM3 = {
+                viewModel.openGameBooster()
+                viewModel.setDesignMode(UiDesignMode.MATERIAL3)
+            },
+            onUndoAllBoosts = { viewModel.undoAllBoosts() },
+            onExportBackup = { viewModel.exportBackup(it) },
+            onImportBackup = onPickBackupZip,
+            onSubmenuBack = { activeSubmenu = null }
+        )
+
+        if (isLandscape) {
+            AptioLandscapeLayout(
+                state = state,
+                activeTab = activeTab,
+                activeSubmenu = activeSubmenu,
+                headerPairs = headerPairs,
+                menuItems = menuItems,
+                selectedIndex = safeSelectedIndex,
+                liveHelpText = liveHelpText,
+                leftScrollState = leftScrollState,
+                callbacks = callbacks
+            )
+        } else {
+            AptioPortraitLayout(
+                state = state,
+                activeTab = activeTab,
+                activeSubmenu = activeSubmenu,
+                headerPairs = headerPairs,
+                menuItems = menuItems,
+                selectedIndex = safeSelectedIndex,
+                liveHelpText = liveHelpText,
+                leftScrollState = leftScrollState,
+                callbacks = callbacks
+            )
+        }
+
+        val dlg = activeDialog
+        if (dlg != null) {
+            AptioConfirmDialog(
+                dialog = dlg,
+                focusYes = dialogFocusYes,
+                onConfirm = { confirmDialog(dlg) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+    }
+}
+
+private data class AptioShellCallbacks(
+    val onSelectTab: (AptioTab) -> Unit,
+    val onSwitchTab: (Int) -> Unit,
+    val onMoveSelection: (Int) -> Unit,
+    val onRowTap: (Int, AptioMenuItem) -> Unit,
+    val onF1: () -> Unit,
+    val onF9: () -> Unit,
+    val onF10: () -> Unit,
+    val onEnter: () -> Unit,
+    val onEsc: () -> Unit,
+    val onToggleStep: (String) -> Unit,
+    val onOpenGameBoosterM3: () -> Unit,
+    val onUndoAllBoosts: () -> Unit,
+    val onExportBackup: (BackupScope) -> Unit,
+    val onImportBackup: () -> Unit,
+    val onSubmenuBack: () -> Unit
+)
+
+@Composable
+private fun AptioSplitBody(
+    isLandscape: Boolean,
+    state: MaestroUiState,
+    activeSubmenu: AptioSubmenu?,
+    headerPairs: List<AptioHeaderPair>,
+    menuItems: List<AptioMenuItem>,
+    selectedIndex: Int,
+    liveHelpText: String,
+    leftScrollState: ScrollState,
+    callbacks: AptioShellCallbacks,
+    modifier: Modifier = Modifier
+) {
+    val leftWeight = if (isLandscape) 0.60f else 0.58f
+    val rightWeight = 1f - leftWeight
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, AptioColors.PureBlack, RectangleShape)
+            .testTag("aptio_split_body")
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Left Pane: Hardware info + selectable menu OR inline submenu
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(AptioColors.RoyalBlue)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
+                    .weight(leftWeight)
+                    .fillMaxHeight()
+                    .verticalScroll(leftScrollState)
+                    .padding(horizontal = 8.dp, vertical = if (isLandscape) 5.dp else 6.dp)
+                    .testTag("aptio_left_pane")
             ) {
-                Text(
-                    text = "Aptio Setup Utility - Copyright (C) 2012 American Megatrends, Inc.",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = AptioColors.PureWhite,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (activeSubmenu != null) {
+                    AptioSubmenuContent(
+                        submenu = activeSubmenu,
+                        state = state,
+                        onToggleStep = callbacks.onToggleStep,
+                        onOpenGameBoosterM3 = callbacks.onOpenGameBoosterM3,
+                        onUndoAllBoosts = callbacks.onUndoAllBoosts,
+                        onExportBackup = callbacks.onExportBackup,
+                        onImportBackup = callbacks.onImportBackup,
+                        onBack = callbacks.onSubmenuBack
+                    )
+                } else {
+                    AptioHeaderInfoBlock(headerPairs = headerPairs, isLandscape = isLandscape)
+                    Spacer(Modifier.height(if (isLandscape) 4.dp else 6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(AptioColors.DarkGrey)
+                    )
+                    Spacer(Modifier.height(if (isLandscape) 4.dp else 6.dp))
+                    AptioMenuRowsBlock(
+                        menuItems = menuItems,
+                        selectedIndex = selectedIndex,
+                        isLandscape = isLandscape,
+                        onSelectOrExecute = callbacks.onRowTap
+                    )
+                }
             }
 
-            // 2. Tab Navigation Strip (Directly Below Header)
+            // Crisp 1dp vertical black divider
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(AptioColors.PureBlack)
+            )
+
+            // Right Pane: Context Help + Key Legend
+            AptioHelpPane(
+                helpText = liveHelpText,
+                isLandscape = isLandscape,
+                modifier = Modifier
+                    .weight(rightWeight)
+                    .testTag("aptio_right_pane")
+            )
+        }
+    }
+}
+
+@Composable
+private fun AptioPortraitLayout(
+    state: MaestroUiState,
+    activeTab: AptioTab,
+    activeSubmenu: AptioSubmenu?,
+    headerPairs: List<AptioHeaderPair>,
+    menuItems: List<AptioMenuItem>,
+    selectedIndex: Int,
+    liveHelpText: String,
+    leftScrollState: ScrollState,
+    callbacks: AptioShellCallbacks
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("aptio_portrait_layout")
+    ) {
+        AptioHeaderBar(isLandscape = false)
+        AptioTabStrip(
+            activeTab = activeTab,
+            isLandscape = false,
+            onSelectTab = callbacks.onSelectTab
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(AptioColors.CanvasGrey)
+                .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 6.dp)
+        ) {
+            AptioSplitBody(
+                isLandscape = false,
+                state = state,
+                activeSubmenu = activeSubmenu,
+                headerPairs = headerPairs,
+                menuItems = menuItems,
+                selectedIndex = selectedIndex,
+                liveHelpText = liveHelpText,
+                leftScrollState = leftScrollState,
+                callbacks = callbacks,
+                modifier = Modifier.weight(1f)
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            // Corner touch controls below main panel (zero overlap)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AptioColors.RoyalBlue)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .testTag("aptio_key_bar"),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                AptioTab.entries.forEach { tab ->
-                    val isSelected = activeTab == tab
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .background(if (isSelected) AptioColors.CanvasGrey else AptioColors.RoyalBlue)
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                activeSubmenu = null
-                                statusNotice = null
-                                activeTab = tab
-                                selectedRowIndex = 0
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("aptio_tab_${tab.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = if (isSelected) AptioColors.RoyalBlue else AptioColors.InactiveTabText,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            // 3. Main Light Grey Canvas + Bordered Split-Screen Body (~65% Left / ~35% Right)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(AptioColors.CanvasGrey)
-                    .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .border(1.dp, AptioColors.PureBlack, RectangleShape)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        // Left Pane (~65%): Hardware header + two-column menu OR inline submenu
-                        Column(
-                            modifier = Modifier
-                                .weight(0.65f)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
-                            val sub = activeSubmenu
-                            if (sub != null) {
-                                AptioSubmenuContent(
-                                    submenu = sub,
-                                    state = state,
-                                    onToggleStep = { viewModel.toggleStepCompleted(it) },
-                                    onOpenGameBoosterM3 = {
-                                        viewModel.openGameBooster()
-                                        viewModel.setDesignMode(UiDesignMode.MATERIAL3)
-                                    },
-                                    onUndoAllBoosts = { viewModel.undoAllBoosts() },
-                                    onExportBackup = { viewModel.exportBackup(it) },
-                                    onImportBackup = onPickBackupZip,
-                                    onBack = { activeSubmenu = null }
-                                )
-                            } else {
-                                // Read-only hardware / status info block
-                                headerPairs.forEach { pair ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 1.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = pair.label,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 11.sp,
-                                            color = AptioColors.DarkGrey,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(0.45f)
-                                        )
-                                        Text(
-                                            text = pair.value,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 11.sp,
-                                            color = AptioColors.PureBlack,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.End,
-                                            modifier = Modifier.weight(0.55f)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(AptioColors.DarkGrey)
-                                )
-                                Spacer(Modifier.height(6.dp))
-
-                                // Selectable two-column rows
-                                menuItems.forEachIndexed { idx, item ->
-                                    val selected = idx == safeSelectedIndex
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .background(if (selected) AptioColors.RoyalBlue else AptioColors.CanvasGrey)
-                                            .clickable(
-                                                indication = null,
-                                                interactionSource = remember { MutableInteractionSource() }
-                                            ) {
-                                                if (selectedRowIndex == idx) {
-                                                    executeAction(item)
-                                                } else {
-                                                    selectedRowIndex = idx
-                                                    statusNotice = null
-                                                }
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                                            .testTag("aptio_row_${item.id}"),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val prefix = if (item.isSubmenu) "► " else ""
-                                        Text(
-                                            text = "$prefix${item.label}",
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp,
-                                            color = if (selected) AptioColors.PureWhite else AptioColors.RoyalBlue,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (item.valueText != null) {
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = item.valueText,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp,
-                                                color = if (selected) AptioColors.PureWhite else AptioColors.RoyalBlue,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                    AptioArrowKey(AptioArrowDirection.UP, "Select previous item", "aptio_key_up") {
+                        callbacks.onMoveSelection(-1)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        AptioArrowKey(AptioArrowDirection.LEFT, "Previous tab", "aptio_key_left") {
+                            callbacks.onSwitchTab(-1)
                         }
-
-                        // Crisp 1dp vertical black divider
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .fillMaxHeight()
-                                .background(AptioColors.PureBlack)
-                        )
-
-                        // Right Pane (~35%): Stacked Context Help + Key Legend
-                        Column(
-                            modifier = Modifier
-                                .weight(0.35f)
-                                .fillMaxHeight()
-                        ) {
-                            // Upper zone: Live description of highlighted row
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(8.dp)
-                            ) {
-                                Text(
-                                    text = liveHelpText,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
-                                    color = AptioColors.PureBlack
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(AptioColors.PureBlack)
-                            )
-
-                            // Lower zone: Static two-column key legend
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                AptioLegendPair("→←:", "Select Screen")
-                                AptioLegendPair("↑↓:", "Select Item")
-                                AptioLegendPair("Enter:", "Select")
-                                AptioLegendPair("+/-:", "Change Opt.")
-                                AptioLegendPair("F1:", "General Help")
-                                AptioLegendPair("F9:", "Optimized Defaults")
-                                AptioLegendPair("F10:", "Save & Exit")
-                                AptioLegendPair("ESC:", "Exit")
-                            }
+                        AptioArrowKey(AptioArrowDirection.DOWN, "Select next item", "aptio_key_down") {
+                            callbacks.onMoveSelection(+1)
+                        }
+                        AptioArrowKey(AptioArrowDirection.RIGHT, "Next tab", "aptio_key_right") {
+                            callbacks.onSwitchTab(+1)
                         }
                     }
                 }
-
-                Spacer(Modifier.height(4.dp))
-
-                // Quick Touch Adaptation Corner Controls:
-                // Cross D-pad bottom-left + F1 / ENTER / ESC / F10 bottom-right (fits cleanly on 360dp portrait)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        AptioFrameKey("▲", "Select previous item", "aptio_key_up") { moveSelection(-1) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            AptioFrameKey("◄", "Previous tab", "aptio_key_left") { switchTab(-1) }
-                            AptioFrameKey("▼", "Select next item", "aptio_key_down") { moveSelection(+1) }
-                            AptioFrameKey("►", "Next tab", "aptio_key_right") { switchTab(+1) }
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        AptioFrameKey("F1", "General Help", "aptio_key_f1", onClick = callbacks.onF1)
+                        AptioFrameKey("F9", "Load Optimized Defaults", "aptio_key_f9", onClick = callbacks.onF9)
                     }
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            AptioFrameKey("F1", "General Help", "aptio_key_f1") {
-                                activeSubmenu = if (activeSubmenu == AptioSubmenu.GENERAL_HELP) null else AptioSubmenu.GENERAL_HELP
-                            }
-                            AptioFrameKey("F9", "Load Optimized Defaults", "aptio_key_f9") {
-                                dialogFocusYes = true
-                                activeDialog = AptioDialogType.LOAD_DEFAULTS
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            AptioFrameKey("ENTER", "Select item", "aptio_key_enter") { handleEnter() }
-                            AptioFrameKey("ESC", "Exit or back", "aptio_key_esc") { handleEsc() }
-                            AptioFrameKey("F10", "Save and Exit", "aptio_key_f10") {
-                                dialogFocusYes = true
-                                activeDialog = AptioDialogType.SAVE_AND_EXIT
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Bottom Status / Copyright Footer (#0000AA full-width bar)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(AptioColors.RoyalBlue)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Version 1.3.9 Stable • Rooting Maestro BIOS Mode",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = AptioColors.PureWhite,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        // 5. Flat Confirmation Popup with hard, unblurred black offset shadow
-        val dlg = activeDialog
-        if (dlg != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() }
-                    ) { /* block background clicks */ },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(modifier = Modifier.width(IntrinsicSize.Max).widthIn(min = 250.dp, max = 360.dp)) {
-                    // Hard unblurred black offset shadow
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .offset(x = 6.dp, y = 6.dp)
-                            .background(AptioColors.PureBlack)
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(AptioColors.CanvasGrey)
-                            .border(1.dp, AptioColors.PureBlack, RectangleShape)
-                            .padding(horizontal = 20.dp, vertical = 16.dp)
-                            .testTag("aptio_confirm_dialog"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Text(
-                            text = dlg.prompt,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = AptioColors.PureBlack,
-                            textAlign = TextAlign.Center
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AptioDialogButton(
-                                text = "[ ${dlg.confirmLabel} ]",
-                                focused = dialogFocusYes,
-                                tag = "aptio_dialog_yes",
-                                onClick = { confirmDialog(dlg) }
-                            )
-                            AptioDialogButton(
-                                text = "[ ${dlg.cancelLabel} ]",
-                                focused = !dialogFocusYes,
-                                tag = "aptio_dialog_no",
-                                onClick = { activeDialog = null }
-                            )
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        AptioFrameKey("ENTER", "Select item", "aptio_key_enter", onClick = callbacks.onEnter)
+                        AptioFrameKey("ESC", "Exit or back", "aptio_key_esc", onClick = callbacks.onEsc)
+                        AptioFrameKey("F10", "Save and Exit", "aptio_key_f10", onClick = callbacks.onF10)
                     }
                 }
             }
         }
+
+        AptioFooterBar(isLandscape = false)
     }
 }
 
 @Composable
-private fun AptioLegendPair(key: String, label: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-        Text(
-            text = key,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
-            color = AptioColors.PureBlack,
-            modifier = Modifier.width(42.dp),
-            maxLines = 1
-        )
-        Text(
-            text = label,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 10.sp,
-            color = AptioColors.PureBlack,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun AptioFrameKey(
-    label: String,
-    contentDescription: String,
-    tag: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .background(AptioColors.RoyalBlueSemi)
-            .border(1.dp, AptioColors.PureWhite, RectangleShape)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClickLabel = contentDescription,
-                onClick = onClick
-            )
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .testTag(tag),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            color = AptioColors.PureWhite,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun AptioDialogButton(
-    text: String,
-    focused: Boolean,
-    tag: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .background(if (focused) AptioColors.RoyalBlue else AptioColors.CanvasGrey)
-            .border(1.dp, if (focused) AptioColors.PureWhite else AptioColors.PureBlack, RectangleShape)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag(tag),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            color = if (focused) AptioColors.PureWhite else AptioColors.RoyalBlue
-        )
-    }
-}
-
-@Composable
-private fun AptioSubmenuContent(
-    submenu: AptioSubmenu,
+private fun AptioLandscapeLayout(
     state: MaestroUiState,
-    onToggleStep: (String) -> Unit,
-    onOpenGameBoosterM3: () -> Unit,
-    onUndoAllBoosts: () -> Unit,
-    onExportBackup: (com.example.data.model.BackupScope) -> Unit,
-    onImportBackup: () -> Unit,
-    onBack: () -> Unit
+    activeTab: AptioTab,
+    activeSubmenu: AptioSubmenu?,
+    headerPairs: List<AptioHeaderPair>,
+    menuItems: List<AptioMenuItem>,
+    selectedIndex: Int,
+    liveHelpText: String,
+    leftScrollState: ScrollState,
+    callbacks: AptioShellCallbacks
 ) {
-    Row(
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .background(AptioColors.RoyalBlue)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .fillMaxSize()
+            .testTag("aptio_landscape_layout")
     ) {
-        Text(
-            text = submenu.title,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            color = AptioColors.PureWhite,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = "[Back]",
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            color = AptioColors.PureWhite,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() }
-                ) { onBack() }
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-                .testTag("aptio_submenu_back")
-        )
-    }
-    Spacer(Modifier.height(6.dp))
+        // 1. Full-width top header bar
+        AptioHeaderBar(isLandscape = true)
 
-    when (submenu) {
-        AptioSubmenu.DEVICE_SPECS -> {
-            val specs = state.deviceReport?.specs.orEmpty()
-            if (specs.isEmpty()) {
-                Text(
-                    text = "Hardware telemetry unavailable. Select Refresh Hardware Info on Main tab.",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = AptioColors.PureBlack
-                )
-            }
-            specs.forEach { spec ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = spec.label,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = AptioColors.DarkGrey,
-                        modifier = Modifier.weight(0.45f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = spec.value,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = AptioColors.PureBlack,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.weight(0.55f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+        // 2. Full-width horizontal tab bar (Main / Advanced / Boot / Security / Save & Exit)
+        AptioTabStrip(
+            activeTab = activeTab,
+            isLandscape = true,
+            onSelectTab = callbacks.onSelectTab
+        )
+
+        // 3. Dedicated landscape split-screen main panel (Left: info + menu, Right: help + 2-col legend)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(AptioColors.CanvasGrey)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        ) {
+            AptioSplitBody(
+                isLandscape = true,
+                state = state,
+                activeSubmenu = activeSubmenu,
+                headerPairs = headerPairs,
+                menuItems = menuItems,
+                selectedIndex = selectedIndex,
+                liveHelpText = liveHelpText,
+                leftScrollState = leftScrollState,
+                callbacks = callbacks,
+                modifier = Modifier.fillMaxSize()
+            )
         }
-        AptioSubmenu.GUIDE_STEPS -> {
-            state.steps.forEach { step ->
-                val done = step.id in state.completedStepIds
+
+        // 4. Dedicated single-row bottom key bar (NO overlap with main panel!)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AptioColors.RoyalBlue)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("aptio_key_bar")
+        ) {
+            val spreadWide = maxWidth >= 560.dp
+            Row(
+                modifier = Modifier
+                    .then(if (spreadWide) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())),
+                horizontalArrangement = if (spreadWide) Arrangement.SpaceBetween else Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onToggleStep(step.id) }
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${step.stepNumber}. ${step.shortTitle}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = AptioColors.RoyalBlue,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (done) "[DONE]" else "[TODO]",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = AptioColors.PureBlack
-                    )
-                }
-            }
-        }
-        AptioSubmenu.PARTITION_MAP -> {
-            state.partitions.forEach { part ->
-                Column(modifier = Modifier.padding(vertical = 3.dp)) {
-                    Text(
-                        text = "${part.name}  [${if (part.modifiedBySystemless) "MOD" else "RO"}]",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = AptioColors.RoyalBlue
-                    )
-                    Text(
-                        text = part.role,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = AptioColors.PureBlack
-                    )
-                }
-            }
-        }
-        AptioSubmenu.SHELL_OUTPUT -> {
-            if (state.shellHistory.isEmpty()) {
-                Text(
-                    text = "No shell commands executed yet. Use Advanced -> Run Quick 'id' Check or the Home Shell/Terminal in Material 3.",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = AptioColors.PureBlack
-                )
-            } else {
-                state.shellHistory.take(5).forEach { entry ->
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        Text(
-                            text = "${if (entry.asRoot) "#" else "$"} ${entry.command} [rc=${entry.exitCode}]",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = AptioColors.RoyalBlue
-                        )
-                        if (entry.stdout.isNotBlank()) {
-                            Text(
-                                text = entry.stdout.take(400),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.sp,
-                                color = AptioColors.PureBlack
-                            )
-                        }
-                        if (entry.stderr.isNotBlank()) {
-                            Text(
-                                text = entry.stderr.take(200),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.sp,
-                                color = AptioColors.DarkGrey
-                            )
-                        }
+                    AptioArrowKey(AptioArrowDirection.LEFT, "Previous tab", "aptio_key_left") {
+                        callbacks.onSwitchTab(-1)
+                    }
+                    AptioArrowKey(AptioArrowDirection.RIGHT, "Next tab", "aptio_key_right") {
+                        callbacks.onSwitchTab(+1)
+                    }
+                    AptioArrowKey(AptioArrowDirection.UP, "Select previous item", "aptio_key_up") {
+                        callbacks.onMoveSelection(-1)
+                    }
+                    AptioArrowKey(AptioArrowDirection.DOWN, "Select next item", "aptio_key_down") {
+                        callbacks.onMoveSelection(+1)
                     }
                 }
-            }
-        }
-        AptioSubmenu.SUPERUSER_POLICIES -> {
-            if (state.superuserPolicies.isEmpty()) {
-                Text(
-                    text = "No saved Superuser app policies recorded yet.",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = AptioColors.PureBlack
-                )
-            } else {
-                state.superuserPolicies.forEach { pol ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = pol.appName.ifBlank { pol.packageName },
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = AptioColors.RoyalBlue,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "[${pol.decision.name}]",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = AptioColors.PureBlack
-                        )
-                    }
+                if (!spreadWide) Spacer(Modifier.width(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AptioFrameKey("F1", "General Help", "aptio_key_f1", onClick = callbacks.onF1)
+                    AptioFrameKey("F9", "Load Optimized Defaults", "aptio_key_f9", onClick = callbacks.onF9)
+                    AptioFrameKey("ENTER", "Select item", "aptio_key_enter", onClick = callbacks.onEnter)
+                    AptioFrameKey("ESC", "Exit or back", "aptio_key_esc", onClick = callbacks.onEsc)
+                    AptioFrameKey("F10", "Save and Exit", "aptio_key_f10", onClick = callbacks.onF10)
                 }
             }
         }
-        AptioSubmenu.SAFETY_NOTICES -> {
-            state.safetyNotices.forEach { notice ->
-                Column(modifier = Modifier.padding(vertical = 3.dp)) {
-                    Text(
-                        text = "[${notice.severity.label}] ${notice.title}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = AptioColors.RoyalBlue
-                    )
-                    Text(
-                        text = notice.description,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = AptioColors.PureBlack
-                    )
-                }
-            }
-        }
-        AptioSubmenu.GAME_BOOSTER -> {
-            val gb = state.gameBooster
-            val isRooted = state.rootAccess.status == com.example.data.model.RootStatusLevel.GRANTED
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "BUILT-IN GAME BOOSTER (NOT A MODULE)",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = AptioColors.RoyalBlue
-                )
-                Text(
-                    text = "Privilege   : ${if (isRooted) "ROOT (${state.rootAccess.providerName.ifBlank { "SU" }})" else "LIMITED — Root for FULL Booster"}\n" +
-                        "Thermal     : ${gb.currentTempC?.let { String.format(java.util.Locale.US, "%.1f C", it) } ?: "N/A"} (>45C Balanced, >48C Restore)\n" +
-                        "Saved Prof. : ${gb.profiles.size} game profile(s)\n" +
-                        "Active Boost: ${gb.activeSnapshot?.let { "${it.appLabel} [${it.profile.title}]" } ?: "None"}\n" +
-                        "Audit Logs  : ${gb.logs.size} entry(s)",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = AptioColors.PureBlack
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AptioDialogButton(
-                        text = "[ Open Booster ]",
-                        focused = true,
-                        tag = "aptio_open_gb_m3",
-                        onClick = onOpenGameBoosterM3
-                    )
-                    if (gb.activeSnapshot != null) {
-                        AptioDialogButton(
-                            text = "[ Undo All ]",
-                            focused = false,
-                            tag = "aptio_gb_undo_all",
-                            onClick = onUndoAllBoosts
-                        )
-                    }
-                }
-            }
-        }
-        AptioSubmenu.BACKUP_RESTORE -> {
-            val bs = state.backupState
-            val lastAuto = com.example.data.repository.SurviveUninstallBackupEngine.formatTimestamp(bs.lastAutoBackupMs)
-            val lastManual = com.example.data.repository.SurviveUninstallBackupEngine.formatTimestamp(bs.lastManualExportMs)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "SURVIVE-UNINSTALL BACKUP SYSTEM",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = AptioColors.RoyalBlue
-                )
-                Text(
-                    text = "Target      : Downloads/MaestroBackup\n" +
-                        "Auto-Backup : $lastAuto (${bs.autoBackupCount}/3)\n" +
-                        "Last Export : $lastManual",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = AptioColors.PureBlack
-                )
-                if (bs.shouldShowSevenDayReminder()) {
-                    Text(
-                        text = "[!] ${bs.reminderText()}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        color = AptioColors.RoyalBlue
-                    )
-                }
-                bs.statusMessage?.let { msg ->
-                    Text(
-                        text = "Status: $msg",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = AptioColors.DarkGrey
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AptioDialogButton(
-                        text = "[ Export All ]",
-                        focused = true,
-                        tag = "aptio_export_all_backup",
-                        onClick = { onExportBackup(com.example.data.model.BackupScope.ALL) }
-                    )
-                    AptioDialogButton(
-                        text = "[ Import ZIP ]",
-                        focused = false,
-                        tag = "aptio_import_backup",
-                        onClick = onImportBackup
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AptioDialogButton(
-                        text = "[ Modules ]",
-                        focused = false,
-                        tag = "aptio_export_modules_backup",
-                        onClick = { onExportBackup(com.example.data.model.BackupScope.MODULES) }
-                    )
-                    AptioDialogButton(
-                        text = "[ Settings ]",
-                        focused = false,
-                        tag = "aptio_export_settings_backup",
-                        onClick = { onExportBackup(com.example.data.model.BackupScope.SETTINGS) }
-                    )
-                }
-                AptioDialogButton(
-                    text = "[ Game Booster Profiles ]",
-                    focused = false,
-                    tag = "aptio_export_gb_backup",
-                    onClick = { onExportBackup(com.example.data.model.BackupScope.GAME_BOOSTER) }
-                )
-                bs.lastRestoreResult?.let { report ->
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "RESTORE CHECK: ${report.summaryHeadline}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        color = AptioColors.RoyalBlue
-                    )
-                    report.errorMessage?.let { err ->
-                        Text(
-                            text = "ERROR: $err",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = AptioColors.PureBlack
-                        )
-                    }
-                    report.items.forEach { item ->
-                        Text(
-                            text = "${item.status.biosTag} ${item.category} - ${item.name}: ${item.reason ?: item.actual}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 9.sp,
-                            color = AptioColors.PureBlack
-                        )
-                    }
-                }
-            }
-        }
-        AptioSubmenu.GENERAL_HELP -> {
-            Text(
-                text = """
-                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.3.9 Stable
 
-                    - Tap top tabs (Main, Advanced, Boot, Security, Save & Exit) or use ◄ / ► keys to switch screens.
-                    - Use ▲ / ▼ to move the blue selection bar across rows. Live descriptions update on the right pane.
-                    - Tap a highlighted row or press ENTER to run actions, open submenus, or toggle values.
-                    - Press F10 or visit Save & Exit to open the confirmation popup and return to Material 3.
-                    - All hardware specs, root checks, and shell commands are real read-only/verified operations.
-                """.trimIndent(),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                color = AptioColors.PureBlack
-            )
-        }
+        // 5. Full-width bottom footer bar
+        AptioFooterBar(isLandscape = true)
     }
 }

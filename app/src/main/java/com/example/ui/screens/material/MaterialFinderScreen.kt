@@ -195,8 +195,8 @@ fun MaterialFinderScreen(
                     LifeSaverMenuCard(
                         badge = "FEATURE 4 • PARTITION VAULT (ROOT)",
                         title = "Stock Partition Dumper & Vault",
-                        subtitle = "Dumps active boot/init_boot, recovery, vbmeta & dtbo from /dev/block/by-name/ to Android/media/com.rootingmaestro/backups/ with size & SHA-256 verification.",
-                        pillText = "/dev/block/by-name → Android/media/com.rootingmaestro/backups",
+                        subtitle = "Dumps active boot/init_boot, recovery, vbmeta & dtbo from /dev/block/by-name/ to Android/media/com.aistudio.rootingmaestro.xkmvqp/backups/ with size & SHA-256 verification.",
+                        pillText = "/dev/block/by-name → Android/media/com.aistudio.rootingmaestro.xkmvqp/backups",
                         icon = Icons.Filled.Save,
                         accent = Color(0xFF10B981),
                         onClick = { onSelectSection(LifeSaverSection.PARTITION_VAULT) },
@@ -294,7 +294,7 @@ fun MaterialFinderScreen(
                         badge = "FEATURE 11 • LOGS (LIVE)",
                         title = "Live logcat & dmesg Viewer",
                         subtitle = "Real-time terminal log viewer with All, Errors Only, and Maestro/Root filters, Pause/Resume, Clear, and .txt export.",
-                        pillText = "logcat • dmesg → Android/media/com.rootingmaestro/logs",
+                        pillText = "logcat • dmesg → Android/media/com.aistudio.rootingmaestro.xkmvqp/logs",
                         icon = Icons.Filled.Terminal,
                         accent = Color(0xFF22C55E),
                         onClick = { onSelectSection(LifeSaverSection.LOG_VIEWER) },
@@ -319,7 +319,7 @@ fun MaterialFinderScreen(
                 // Feature 13: Android API Compatibility Engine
                 item {
                     LifeSaverMenuCard(
-                        badge = "FEATURE 13 • v1.3.8 API ENGINE",
+                        badge = "FEATURE 13 • v1.3.9.1 API ENGINE",
                         title = "Android API Compatibility Engine",
                         subtitle = "Detects Android ${state.apiCompatProfile.deviceRelease} (SDK ${state.apiCompatProfile.deviceSdk}) and caps runtime API calls (currently ${state.apiCompatProfile.activeLabel}).",
                         pillText = "Notifications • Shell • Storage • PackageManager",
@@ -333,7 +333,7 @@ fun MaterialFinderScreen(
                 // Feature 14: System Snapshot & Health Diff
                 item {
                     LifeSaverMenuCard(
-                        badge = "FEATURE 14 • v1.3.8 SNAPSHOT",
+                        badge = "FEATURE 14 • v1.3.9.1 SNAPSHOT",
                         title = "System Snapshot & Health Diff",
                         subtitle = "Save JSON baselines of OS, API cap, SELinux, kernel, slot, modules & su binaries. Diff any saved snapshot against your live device.",
                         pillText = "Save baseline • Diff vs live • Export JSON",
@@ -347,7 +347,7 @@ fun MaterialFinderScreen(
                 // Feature 15: Root App & Permission Auditor
                 item {
                     LifeSaverMenuCard(
-                        badge = "FEATURE 15 • v1.3.8 AUDIT",
+                        badge = "FEATURE 15 • v1.3.9.1 AUDIT",
                         title = "Root App & Permission Auditor",
                         subtitle = "Scans user-installed apps using the active API cap for sensitive permissions, debuggable builds, sideloaded APKs & root grants.",
                         pillText = "Risk score • Filter • One-tap revoke SU",

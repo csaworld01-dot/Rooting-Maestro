@@ -84,7 +84,10 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
 
     LaunchedEffect(Unit) {
         SuperuserPromptNotifier.ensureChannel(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    }
+
+    LaunchedEffect(state.settingsLoaded, state.setupDone) {
+        if (state.settingsLoaded && state.setupDone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -166,7 +169,7 @@ fun RootingMaestroApp(viewModel: MaestroViewModel = viewModel()) {
                     val useMaestroMedia = MaestroStorage.probeWritable(primaryDownloadDir)
                     val safeName = event.fileName.replace(Regex("[/\\\\]"), "_").ifBlank { "download.bin" }
                     val destLabel = if (useMaestroMedia) {
-                        "Android/media/com.rootingmaestro/downloads/$safeName"
+                        "Android/media/com.aistudio.rootingmaestro.xkmvqp/downloads/$safeName"
                     } else {
                         "Downloads/$safeName (fallback: Android/media not writable)"
                     }
