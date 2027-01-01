@@ -53,7 +53,10 @@ data class StoredSettings(
     val gbFreezeBgApps: Boolean = false,
     val gbAotCompileGame: Boolean = false,
     val gbRootModeSafeguardEnabled: Boolean = true,
-    val gbMakeSafeguardEasier: Boolean = false
+    val gbMakeSafeguardEasier: Boolean = false,
+    val gbHudTopOffsetDp: Int = 56,
+    val gbHudSavedX: Int = -1,
+    val gbHudSavedY: Int = -1
 )
 
 class MaestroPreferences(private val context: Context) {
@@ -89,6 +92,9 @@ class MaestroPreferences(private val context: Context) {
         val GB_AOT_COMPILE_GAME = booleanPreferencesKey("gb_aot_compile_game")
         val GB_ROOT_SAFEGUARD_ENABLED = booleanPreferencesKey("gb_root_mode_safeguard_enabled")
         val GB_MAKE_SAFEGUARD_EASIER = booleanPreferencesKey("gb_make_safeguard_easier")
+        val GB_HUD_TOP_OFFSET_DP = intPreferencesKey("gb_hud_top_offset_dp")
+        val GB_HUD_SAVED_X = intPreferencesKey("gb_hud_saved_x")
+        val GB_HUD_SAVED_Y = intPreferencesKey("gb_hud_saved_y")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.maestroDataStore.data.map { prefs ->
@@ -122,7 +128,10 @@ class MaestroPreferences(private val context: Context) {
             gbFreezeBgApps = prefs[Keys.GB_FREEZE_BG_APPS] ?: false,
             gbAotCompileGame = prefs[Keys.GB_AOT_COMPILE_GAME] ?: false,
             gbRootModeSafeguardEnabled = prefs[Keys.GB_ROOT_SAFEGUARD_ENABLED] ?: true,
-            gbMakeSafeguardEasier = prefs[Keys.GB_MAKE_SAFEGUARD_EASIER] ?: false
+            gbMakeSafeguardEasier = prefs[Keys.GB_MAKE_SAFEGUARD_EASIER] ?: false,
+            gbHudTopOffsetDp = (prefs[Keys.GB_HUD_TOP_OFFSET_DP] ?: 56).coerceIn(0, 180),
+            gbHudSavedX = prefs[Keys.GB_HUD_SAVED_X] ?: -1,
+            gbHudSavedY = prefs[Keys.GB_HUD_SAVED_Y] ?: -1
         )
     }
 
@@ -193,7 +202,8 @@ class MaestroPreferences(private val context: Context) {
         dndEnabled: Boolean,
         displayLockEnabled: Boolean,
         freezeBackgroundApps: Boolean,
-        aotCompileGame: Boolean
+        aotCompileGame: Boolean,
+        hudTopOffsetDp: Int = 56
     ) {
         context.maestroDataStore.edit {
             it[Keys.GB_HUD_ENABLED] = hudEnabled
@@ -201,6 +211,20 @@ class MaestroPreferences(private val context: Context) {
             it[Keys.GB_DISPLAY_LOCK_ENABLED] = displayLockEnabled
             it[Keys.GB_FREEZE_BG_APPS] = freezeBackgroundApps
             it[Keys.GB_AOT_COMPILE_GAME] = aotCompileGame
+            it[Keys.GB_HUD_TOP_OFFSET_DP] = hudTopOffsetDp.coerceIn(0, 180)
+        }
+    }
+
+    suspend fun setGameBoosterHudPosition(x: Int, y: Int) {
+        context.maestroDataStore.edit {
+            it[Keys.GB_HUD_SAVED_X] = x.coerceAtLeast(0)
+            it[Keys.GB_HUD_SAVED_Y] = y.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun clearGameBoosterHudSavedY() {
+        context.maestroDataStore.edit {
+            it.remove(Keys.GB_HUD_SAVED_Y)
         }
     }
 

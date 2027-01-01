@@ -77,7 +77,7 @@ data class AdbTerminalUiState(
         fun initialBanner(): List<TerminalLine> = listOf(
             TerminalLine(
                 id = 1L,
-                text = "Rooting Maestro Standalone ADB Terminal v1.4b",
+                text = "Rooting Maestro Standalone ADB Terminal v1.4b.1",
                 kind = TerminalLineKind.SYSTEM
             ),
             TerminalLine(

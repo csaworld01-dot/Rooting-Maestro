@@ -440,7 +440,8 @@ enum class BiosScreen {
     TROUBLESHOOT,
     UNNECESSARY_LAB,
     REMOTE_CONTROL,
-    ADB_TERMINAL
+    ADB_TERMINAL,
+    BENCHMARKS
 }
 
 // --- Real Root Manager & Local Module ZIP Inspector ---

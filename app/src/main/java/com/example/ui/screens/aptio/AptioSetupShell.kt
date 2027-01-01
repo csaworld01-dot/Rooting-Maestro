@@ -182,6 +182,9 @@ fun AptioSetupShell(
                 viewModel.refreshAdbTerminalEnv()
                 activeSubmenu = AptioSubmenu.ADB_TERMINAL
             }
+            AptioRowAction.OPEN_BENCHMARKS -> {
+                activeSubmenu = AptioSubmenu.BENCHMARKS
+            }
             AptioRowAction.TOGGLE_ROOT_SAFEGUARD -> {
                 if (state.gameBooster.rootModeSafeguardEnabled) {
                     dialogFocusYes = false
@@ -388,6 +391,7 @@ fun AptioSetupShell(
                 viewModel.refreshAdbTerminalEnv()
                 activeSubmenu = AptioSubmenu.ADB_TERMINAL
             },
+            execPrivileged = viewModel::readPrivilegedThermalsSync,
             onSubmenuBack = { activeSubmenu = null }
         )
 
@@ -450,6 +454,7 @@ private data class AptioShellCallbacks(
     val remoteCallbacks: com.example.ui.screens.material.RemoteControlCallbacks,
     val adbCallbacks: com.example.ui.screens.material.AdbTerminalCallbacks,
     val onOpenAdbTerminal: () -> Unit,
+    val execPrivileged: ((String) -> String?)?,
     val onSubmenuBack: () -> Unit
 )
 
@@ -500,6 +505,7 @@ private fun AptioSplitBody(
                         remoteCallbacks = callbacks.remoteCallbacks,
                         adbCallbacks = callbacks.adbCallbacks,
                         onOpenAdbTerminal = callbacks.onOpenAdbTerminal,
+                        execPrivileged = callbacks.execPrivileged,
                         onBack = callbacks.onSubmenuBack
                     )
                 } else {

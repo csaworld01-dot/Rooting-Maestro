@@ -319,7 +319,7 @@ fun MaterialFinderScreen(
                 // Feature 13: Android API Compatibility Engine
                 item {
                     LifeSaverMenuCard(
-                        badge = "FEATURE 13 • v1.4a API ENGINE",
+                        badge = "FEATURE 13 • v1.4b.1 API ENGINE",
                         title = "Android API Compatibility Engine",
                         subtitle = "Detects Android ${state.apiCompatProfile.deviceRelease} (SDK ${state.apiCompatProfile.deviceSdk}) and caps runtime API calls (currently ${state.apiCompatProfile.activeLabel}).",
                         pillText = "Notifications • Shell • Storage • PackageManager",
@@ -333,7 +333,7 @@ fun MaterialFinderScreen(
                 // Feature 14: System Snapshot & Health Diff
                 item {
                     LifeSaverMenuCard(
-                        badge = "FEATURE 14 • v1.4a SNAPSHOT",
+                        badge = "FEATURE 14 • v1.4b.1 SNAPSHOT",
                         title = "System Snapshot & Health Diff",
                         subtitle = "Save JSON baselines of OS, API cap, SELinux, kernel, slot, modules & su binaries. Diff any saved snapshot against your live device.",
                         pillText = "Save baseline • Diff vs live • Export JSON",
@@ -347,7 +347,7 @@ fun MaterialFinderScreen(
                 // Feature 15: Root App & Permission Auditor
                 item {
                     LifeSaverMenuCard(
-                        badge = "FEATURE 15 • v1.4a AUDIT",
+                        badge = "FEATURE 15 • v1.4b.1 AUDIT",
                         title = "Root App & Permission Auditor",
                         subtitle = "Scans user-installed apps using the active API cap for sensitive permissions, debuggable builds, sideloaded APKs & root grants.",
                         pillText = "Risk score • Filter • One-tap revoke SU",

@@ -7,6 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,7 +53,8 @@ data class BenchmarkRunRecord(
     val overallScore: Int,
     val overallKind: MeasurementKind,
     val methodologyNote: String,
-    val tests: List<BenchmarkTestResult>
+    val tests: List<BenchmarkTestResult>,
+    val telemetrySummary: BenchmarkTelemetrySummary? = null
 ) {
     fun formatReportText(): String = buildString {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(timestampMs))
@@ -61,6 +65,17 @@ data class BenchmarkRunRecord(
         appendLine("Device: $deviceLabel | Android $androidVersion (API $sdkInt)")
         appendLine("Kernel: $kernelVersion | ABI: $primaryAbi | Cores: $cpuCores | RAM: ${totalRamMb} MB")
         appendLine("Overall Composite Score: $overallScore pts (${overallKind.label})")
+        telemetrySummary?.let { ts ->
+            val vLine = ts.formatVoltageDropLine()
+            val tLine = ts.formatThermalRiseLine()
+            if (vLine != null || tLine != null) {
+                appendLine()
+                appendLine("--- Power & Thermal Telemetry ---")
+                if (vLine != null) appendLine(vLine)
+                if (tLine != null) appendLine(tLine)
+                appendLine("Telemetry Samples: ${ts.sampleCount}")
+            }
+        }
         appendLine()
         appendLine("--- Individual Results ---")
         tests.forEach { t ->
@@ -131,6 +146,8 @@ object TechnicianBenchmarksEngine {
         report: DeviceReadinessReport?,
         requestedBackend: ShellExecutionBackend,
         modeLabel: String,
+        execPrivileged: ((String) -> String?)? = null,
+        onTelemetryUpdate: ((PowerThermalSnapshot, BenchmarkTelemetrySummary) -> Unit)? = null,
         onProgress: (Float, String) -> Unit
     ): BenchmarkRunRecord = withContext(Dispatchers.IO) {
         suspend fun reportProgress(fraction: Float, message: String) {
@@ -138,23 +155,61 @@ object TechnicianBenchmarksEngine {
                 onProgress(fraction, message)
             }
         }
+        val baseline = runCatching { PowerThermalTelemetryEngine.sample(context, execPrivileged) }
+            .getOrElse { PowerThermalSnapshot(sampledAtMs = System.currentTimeMillis()) }
+        val tracker = BenchmarkTelemetryTracker(baseline)
+        if (onTelemetryUpdate != null) {
+            withContext(Dispatchers.Main.immediate) {
+                onTelemetryUpdate(baseline, tracker.snapshotSummary())
+            }
+        }
+
+        val samplerJob = launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(250L)
+                val snap = runCatching { PowerThermalTelemetryEngine.sample(context, execPrivileged) }.getOrNull()
+                    ?: continue
+                tracker.recordSample(snap)
+                if (onTelemetryUpdate != null) {
+                    val summary = tracker.snapshotSummary()
+                    withContext(Dispatchers.Main.immediate) {
+                        onTelemetryUpdate(snap, summary)
+                    }
+                }
+            }
+        }
+
         val results = mutableListOf<BenchmarkTestResult>()
         val cores = Runtime.getRuntime().availableProcessors().coerceIn(1, 16)
+        try {
+            reportProgress(0.08f, "Running CPU single-core compute test...")
+            results += runCpuSingleCore()
 
-        reportProgress(0.08f, "Running CPU single-core compute test...")
-        results += runCpuSingleCore()
+            reportProgress(0.26f, "Running CPU multi-core compute test ($cores threads)...")
+            results += runCpuMultiCore(cores)
 
-        reportProgress(0.26f, "Running CPU multi-core compute test ($cores threads)...")
-        results += runCpuMultiCore(cores)
+            reportProgress(0.45f, "Running RAM memory copy bandwidth test...")
+            results += runRamBandwidthTest()
 
-        reportProgress(0.45f, "Running RAM memory copy bandwidth test...")
-        results += runRamBandwidthTest()
+            reportProgress(0.64f, "Running SHA-256 cryptographic throughput test...")
+            results += runSha256ThroughputTest()
 
-        reportProgress(0.64f, "Running SHA-256 cryptographic throughput test...")
-        results += runSha256ThroughputTest()
+            reportProgress(0.80f, "Running sequential storage write & read test...")
+            results += runStorageSequentialTests(context)
+        } finally {
+            samplerJob.cancel()
+        }
 
-        reportProgress(0.80f, "Running sequential storage write & read test...")
-        results += runStorageSequentialTests(context)
+        val endSample = runCatching { PowerThermalTelemetryEngine.sample(context, execPrivileged) }.getOrNull()
+        if (endSample != null) {
+            tracker.recordSample(endSample)
+        }
+        val telemetrySummary = tracker.snapshotSummary().takeIf { it.hasAnyMetric }
+        if (endSample != null && onTelemetryUpdate != null) {
+            withContext(Dispatchers.Main.immediate) {
+                onTelemetryUpdate(endSample, tracker.snapshotSummary())
+            }
+        }
 
         val probeNote = when (requestedBackend) {
             ShellExecutionBackend.ROOT -> "Mode recorded as ROOT (no root-exclusive accuracy claim)."
@@ -177,7 +232,8 @@ object TechnicianBenchmarksEngine {
             overallScore = overall,
             overallKind = MeasurementKind.ESTIMATED,
             methodologyNote = "$METHODOLOGY_NOTE $probeNote",
-            tests = results
+            tests = results,
+            telemetrySummary = telemetrySummary
         )
         saveToHistory(context, record)
         reportProgress(1.0f, "Benchmark complete.")
@@ -398,6 +454,20 @@ object TechnicianBenchmarksEngine {
                 )
             }
             obj.put("tests", testsArr)
+            r.telemetrySummary?.let { ts ->
+                val tsObj = JSONObject()
+                    .put("sampleCount", ts.sampleCount)
+                ts.startVoltageV?.let { tsObj.put("startVoltageV", it) }
+                ts.minVoltageV?.let { tsObj.put("minVoltageV", it) }
+                ts.endVoltageV?.let { tsObj.put("endVoltageV", it) }
+                ts.startCpuTempC?.let { tsObj.put("startCpuTempC", it.toDouble()) }
+                ts.peakCpuTempC?.let { tsObj.put("peakCpuTempC", it.toDouble()) }
+                ts.startGpuTempC?.let { tsObj.put("startGpuTempC", it.toDouble()) }
+                ts.peakGpuTempC?.let { tsObj.put("peakGpuTempC", it.toDouble()) }
+                ts.startBatteryTempC?.let { tsObj.put("startBatteryTempC", it.toDouble()) }
+                ts.peakBatteryTempC?.let { tsObj.put("peakBatteryTempC", it.toDouble()) }
+                obj.put("telemetrySummary", tsObj)
+            }
             arr.put(obj)
         }
         return arr.toString()
@@ -432,6 +502,21 @@ object TechnicianBenchmarksEngine {
                 val overallKind = runCatching {
                     MeasurementKind.valueOf(obj.optString("overallKind"))
                 }.getOrDefault(MeasurementKind.ESTIMATED)
+                val tsObj = obj.optJSONObject("telemetrySummary")
+                val telemetry = if (tsObj != null) {
+                    BenchmarkTelemetrySummary(
+                        startVoltageV = tsObj.optDouble("startVoltageV").takeUnless { it.isNaN() },
+                        minVoltageV = tsObj.optDouble("minVoltageV").takeUnless { it.isNaN() },
+                        endVoltageV = tsObj.optDouble("endVoltageV").takeUnless { it.isNaN() },
+                        startCpuTempC = tsObj.optDouble("startCpuTempC").takeUnless { it.isNaN() }?.toFloat(),
+                        peakCpuTempC = tsObj.optDouble("peakCpuTempC").takeUnless { it.isNaN() }?.toFloat(),
+                        startGpuTempC = tsObj.optDouble("startGpuTempC").takeUnless { it.isNaN() }?.toFloat(),
+                        peakGpuTempC = tsObj.optDouble("peakGpuTempC").takeUnless { it.isNaN() }?.toFloat(),
+                        startBatteryTempC = tsObj.optDouble("startBatteryTempC").takeUnless { it.isNaN() }?.toFloat(),
+                        peakBatteryTempC = tsObj.optDouble("peakBatteryTempC").takeUnless { it.isNaN() }?.toFloat(),
+                        sampleCount = tsObj.optInt("sampleCount", 0)
+                    ).takeIf { it.hasAnyMetric }
+                } else null
                 add(
                     BenchmarkRunRecord(
                         id = obj.optString("id"),
@@ -448,7 +533,8 @@ object TechnicianBenchmarksEngine {
                         overallScore = obj.optInt("overallScore", 0),
                         overallKind = overallKind,
                         methodologyNote = obj.optString("methodologyNote"),
-                        tests = tests
+                        tests = tests,
+                        telemetrySummary = telemetry
                     )
                 )
             }

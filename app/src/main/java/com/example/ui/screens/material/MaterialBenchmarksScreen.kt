@@ -20,10 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -52,11 +56,16 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.RootStatusLevel
 import com.example.data.model.ShellExecutionBackend
 import com.example.data.repository.BenchmarkRunRecord
+import com.example.data.repository.BenchmarkTelemetrySummary
 import com.example.data.repository.MeasurementKind
+import com.example.data.repository.PowerThermalSnapshot
+import com.example.data.repository.PowerThermalTelemetryEngine
 import com.example.data.repository.TechnicianBenchmarksEngine
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.MaestroUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -67,6 +76,7 @@ import java.util.Locale
 fun MaterialBenchmarksScreen(
     state: MaestroUiState,
     onShowMessage: (String) -> Unit,
+    execPrivileged: ((String) -> String?)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -80,11 +90,24 @@ fun MaterialBenchmarksScreen(
     var statusText by remember { mutableStateOf("Ready to run repeatable CPU, RAM, Crypto & Storage tests.") }
     var history by remember { mutableStateOf<List<BenchmarkRunRecord>>(emptyList()) }
     var currentResult by remember { mutableStateOf<BenchmarkRunRecord?>(null) }
+    var liveTelemetry by remember { mutableStateOf<PowerThermalSnapshot?>(null) }
+    var activeDelta by remember { mutableStateOf<BenchmarkTelemetrySummary?>(null) }
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) { TechnicianBenchmarksEngine.loadHistory(context) }
         history = loaded
         if (currentResult == null) currentResult = loaded.firstOrNull()
+    }
+
+    LaunchedEffect(execPrivileged, running) {
+        if (running) return@LaunchedEffect
+        while (isActive) {
+            val snap = withContext(Dispatchers.IO) {
+                runCatching { PowerThermalTelemetryEngine.sample(context, execPrivileged) }.getOrNull()
+            }
+            if (snap != null) liveTelemetry = snap
+            delay(1_500L)
+        }
     }
 
     val activeModeLabel = when (selectedMode) {
@@ -168,17 +191,24 @@ fun MaterialBenchmarksScreen(
                                 onClick = {
                                     running = true
                                     progress = 0f
+                                    activeDelta = null
                                     scope.launch {
                                         val rec = TechnicianBenchmarksEngine.runSuite(
                                             context = context,
                                             report = state.deviceReport,
                                             requestedBackend = selectedMode,
-                                            modeLabel = activeModeLabel
+                                            modeLabel = activeModeLabel,
+                                            execPrivileged = execPrivileged,
+                                            onTelemetryUpdate = { snap, summary ->
+                                                liveTelemetry = snap
+                                                activeDelta = summary
+                                            }
                                         ) { p, msg ->
                                             progress = p
                                             statusText = msg
                                         }
                                         currentResult = rec
+                                        activeDelta = rec.telemetrySummary
                                         history = withContext(Dispatchers.IO) { TechnicianBenchmarksEngine.loadHistory(context) }
                                         running = false
                                     }
@@ -220,6 +250,13 @@ fun MaterialBenchmarksScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                LivePowerThermalsCard(
+                    snapshot = liveTelemetry,
+                    activeDelta = if (running) activeDelta else null
+                )
             }
 
             currentResult?.let { rec ->
@@ -284,6 +321,44 @@ fun MaterialBenchmarksScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.error
                                     )
+                                }
+                            }
+                            rec.telemetrySummary?.let { ts ->
+                                val vLine = ts.formatVoltageDropLine()
+                                val tLine = ts.formatThermalRiseLine()
+                                if (vLine != null || tLine != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("bench_delta_summary")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Run Power & Thermal Delta (${ts.sampleCount} samples)",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                            if (vLine != null) {
+                                                Text(
+                                                    text = vLine,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                            if (tLine != null) {
+                                                Text(
+                                                    text = tLine,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -401,6 +476,194 @@ fun MaterialBenchmarksScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LivePowerThermalsCard(
+    snapshot: PowerThermalSnapshot?,
+    activeDelta: BenchmarkTelemetrySummary?
+) {
+    val charging = snapshot?.let { it.isCharging || it.isPluggedIn } == true
+    val accent = if (charging) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("bench_live_power_thermals")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (charging) Icons.Filled.Bolt else Icons.Filled.BatteryChargingFull,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Live Power & Thermals",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (snapshot != null) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = accent.copy(alpha = 0.14f)
+                    ) {
+                        val badgeLabel = if (charging) {
+                            "⚡ ${snapshot.chargingStatusLabel}"
+                        } else {
+                            snapshot.chargingStatusLabel
+                        }
+                        Text(
+                            text = badgeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            if (snapshot == null) {
+                Text(
+                    text = "Reading battery & thermal sensors...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = snapshot.formatPowerLine(),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("bench_power_readout")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ThermalSensorTile(
+                        label = "CPU Temp",
+                        tempC = snapshot.cpuTempC,
+                        source = snapshot.cpuSource,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ThermalSensorTile(
+                        label = "GPU Temp",
+                        tempC = snapshot.gpuTempC,
+                        source = snapshot.gpuSource,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ThermalSensorTile(
+                        label = "Battery",
+                        tempC = snapshot.batteryTempC,
+                        source = if (snapshot.batteryPercent != null) "${snapshot.batteryPercent}%" else null,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                activeDelta?.let { d ->
+                    val vLine = d.formatVoltageDropLine()
+                    val tLine = d.formatThermalRiseLine()
+                    if (vLine != null || tLine != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Tracking live run min/peak (${d.sampleCount} samples):",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (vLine != null) {
+                                Text(
+                                    text = vLine,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (tLine != null) {
+                                Text(
+                                    text = tLine,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalSensorTile(
+    label: String,
+    tempC: Float?,
+    source: String?,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Thermostat,
+                    contentDescription = null,
+                    tint = if (tempC != null && tempC >= 45f) Color(0xFFEF4444) else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = if (tempC != null) String.format(Locale.US, "%.1f°C", tempC) else "Restricted",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (tempC != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            if (!source.isNullOrBlank()) {
+                Text(
+                    text = source,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }

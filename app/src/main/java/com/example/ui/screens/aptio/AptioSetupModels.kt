@@ -39,6 +39,7 @@ enum class AptioSubmenu(val title: String) {
     SECRET_LAB_V14("Secret Lab Diagnostics (10)"),
     REMOTE_CONTROL("Remote Control (ADB/TLS)"),
     ADB_TERMINAL("ADB Terminal (libadb.so)"),
+    BENCHMARKS("Benchmarks (Power/Thermals)"),
     GENERAL_HELP("Aptio General Help (F1)")
 }
 
@@ -78,6 +79,7 @@ enum class AptioRowAction {
     OPEN_SECRET_LAB_V14,
     OPEN_REMOTE_CONTROL,
     OPEN_ADB_TERMINAL,
+    OPEN_BENCHMARKS,
     TOGGLE_ROOT_SAFEGUARD,
     TOGGLE_MAKE_EASIER,
     OPEN_BOOT_IMAGE_PICKER,
@@ -123,7 +125,7 @@ object AptioMenuBuilder {
         val r = state.rootAccess
         return when (tab) {
             AptioTab.MAIN -> listOf(
-                AptioHeaderPair("BIOS Version", "1.4b"),
+                AptioHeaderPair("BIOS Version", "1.4b.1"),
                 AptioHeaderPair("Build Patch", d?.securityPatch?.ifBlank { "Unavailable" } ?: "Unavailable"),
                 AptioHeaderPair("Processor", d?.let { "${it.hardware.ifBlank { it.model }} (${it.primaryAbi})" } ?: "Unavailable"),
                 AptioHeaderPair("Total Memory", d?.let { "${it.totalRamMb} MB" } ?: "Unavailable"),
@@ -312,6 +314,14 @@ object AptioMenuBuilder {
                 isSubmenu = true,
                 helpText = "Dedicated standalone ADB-only terminal (Wireless Debugging 127.0.0.1 pairing, adb connect, adb shell). Strictly excludes su/root.",
                 action = AptioRowAction.OPEN_ADB_TERMINAL
+            ),
+            AptioMenuItem(
+                id = "adv_benchmarks",
+                label = "Benchmarks [Power/Thermals]",
+                valueText = "[LIVE]",
+                isSubmenu = true,
+                helpText = "Live battery voltage, current, wattage, CPU/GPU/Battery temperatures, plus CPU/RAM/Crypto/Storage benchmark suite with Vdroop and thermal rise deltas.",
+                action = AptioRowAction.OPEN_BENCHMARKS
             )
         )
 

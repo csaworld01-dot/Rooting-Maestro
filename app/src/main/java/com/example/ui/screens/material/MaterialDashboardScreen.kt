@@ -177,7 +177,7 @@ fun MaterialDashboardScreen(
                             border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = "SYSTEMLESS EDITION · v1.4b",
+                                text = "SYSTEMLESS EDITION · v1.4b.1",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold
                                 ),

@@ -133,112 +133,115 @@ class SecureRemoteConnectionManager(
 
         runCatching {
             val socket = Socket()
-            socket.connect(InetSocketAddress(trimmedHost, port), CONNECT_TIMEOUT_MS)
-            socket.soTimeout = READ_TIMEOUT_MS
+            var handoffComplete = false
+            try {
+                socket.connect(InetSocketAddress(trimmedHost, port), CONNECT_TIMEOUT_MS)
+                socket.soTimeout = READ_TIMEOUT_MS
 
-            val dis = DataInputStream(socket.getInputStream())
-            val dos = DataOutputStream(socket.getOutputStream())
-            val clientNonce = ByteArray(16).also(random::nextBytes)
-            val info = localDeviceInfoProvider()
+                val dis = DataInputStream(socket.getInputStream())
+                val dos = DataOutputStream(socket.getOutputStream())
+                val clientNonce = ByteArray(16).also(random::nextBytes)
+                val info = localDeviceInfoProvider()
 
-            // Step 1: Send HELLO with client identity fingerprint & nonce
-            val hello = JSONObject().apply {
-                put("type", "HELLO")
-                put("proto", PROTOCOL_VERSION)
-                put("clientFp", localFingerprintSha256)
-                put("clientNonce", bytesToHex(clientNonce))
-                put("device", info)
-            }
-            writePlainFrame(dos, hello.toString())
+                // Step 1: Send HELLO with client identity fingerprint & nonce
+                val hello = JSONObject().apply {
+                    put("type", "HELLO")
+                    put("proto", PROTOCOL_VERSION)
+                    put("clientFp", localFingerprintSha256)
+                    put("clientNonce", bytesToHex(clientNonce))
+                    put("device", info)
+                }
+                writePlainFrame(dos, hello.toString())
 
-            // Step 2: Receive SERVER_HELLO
-            val serverHello = JSONObject(readPlainFrame(dis))
-            if (serverHello.optString("type") != "SERVER_HELLO") {
-                socket.close()
-                error(serverHello.optString("error", "Unexpected handshake response."))
-            }
-            val serverFp = serverHello.getString("serverFp")
-            if (!expectedFingerprintSha256.isNullOrBlank() &&
-                !serverFp.equals(expectedFingerprintSha256, ignoreCase = true)
-            ) {
-                socket.close()
-                error("Peer identity fingerprint mismatch! Connection aborted.")
-            }
+                // Step 2: Receive SERVER_HELLO
+                val serverHello = JSONObject(readPlainFrame(dis))
+                if (serverHello.optString("type") != "SERVER_HELLO") {
+                    error(serverHello.optString("error", "Unexpected handshake response."))
+                }
+                val serverFp = serverHello.getString("serverFp")
+                if (!expectedFingerprintSha256.isNullOrBlank() &&
+                    !serverFp.equals(expectedFingerprintSha256, ignoreCase = true)
+                ) {
+                    error("Peer identity fingerprint mismatch! Connection aborted.")
+                }
 
-            val existing = repository.findByFingerprint(serverFp)
-            if (existing?.revoked == true) {
-                socket.close()
-                error("This device was revoked. Remove revocation by re-pairing explicitly.")
-            }
+                val existing = repository.findByFingerprint(serverFp)
+                if (existing?.revoked == true) {
+                    error("This device was revoked. Remove revocation by re-pairing explicitly.")
+                }
 
-            val sessionId = serverHello.getString("sessionId")
-            val serverNonce = hexToBytes(serverHello.getString("serverNonce"))
-            val proof = computeAuthProof(cleanCode, sessionId, clientNonce, serverNonce, localFingerprintSha256, serverFp)
+                val sessionId = serverHello.getString("sessionId")
+                val serverNonce = hexToBytes(serverHello.getString("serverNonce"))
+                val proof = computeAuthProof(cleanCode, sessionId, clientNonce, serverNonce, localFingerprintSha256, serverFp)
 
-            // Step 3: Send AUTH_PROOF
-            writePlainFrame(dos, JSONObject().apply {
-                put("type", "AUTH_PROOF")
-                put("proof", proof)
-            }.toString())
+                // Step 3: Send AUTH_PROOF
+                writePlainFrame(dos, JSONObject().apply {
+                    put("type", "AUTH_PROOF")
+                    put("proof", proof)
+                }.toString())
 
-            // Step 4: Receive AUTH_OK
-            val authResp = JSONObject(readPlainFrame(dis))
-            if (authResp.optString("type") != "AUTH_OK") {
-                socket.close()
-                error(authResp.optString("error", "Authentication rejected."))
-            }
+                // Step 4: Receive AUTH_OK
+                val authResp = JSONObject(readPlainFrame(dis))
+                if (authResp.optString("type") != "AUTH_OK") {
+                    error(authResp.optString("error", "Authentication rejected."))
+                }
 
-            val peerInfo = authResp.optJSONObject("device") ?: JSONObject()
-            val serverVerify = authResp.optString("serverProof")
-            val expectedServerProof = computeAuthProof(cleanCode, sessionId, serverNonce, clientNonce, serverFp, localFingerprintSha256)
-            if (!constantTimeEquals(serverVerify, expectedServerProof)) {
-                socket.close()
-                error("Mutual server authentication failed.")
-            }
+                val peerInfo = authResp.optJSONObject("device") ?: JSONObject()
+                val serverVerify = authResp.optString("serverProof")
+                val expectedServerProof = computeAuthProof(cleanCode, sessionId, serverNonce, clientNonce, serverFp, localFingerprintSha256)
+                if (!constantTimeEquals(serverVerify, expectedServerProof)) {
+                    error("Mutual server authentication failed.")
+                }
 
-            val sessionKey = deriveSessionKey(cleanCode, sessionId, clientNonce, serverNonce)
-            val record = RemoteDeviceRecord(
-                deviceId = "sec_${serverFp.take(12)}",
-                displayName = peerInfo.optString("model", trimmedHost),
-                manufacturer = peerInfo.optString("manufacturer", "Unknown"),
-                model = peerInfo.optString("model", "Unknown"),
-                androidVersion = peerInfo.optString("androidVersion", "Unknown"),
-                apiLevel = peerInfo.optInt("apiLevel", 0),
-                fingerprintSha256 = serverFp,
-                endpointHost = trimmedHost,
-                endpointPort = port,
-                connectionType = RemoteConnectionType.SECURE_REMOTE,
-                allowedScopes = existing?.allowedScopes?.takeIf { it.isNotEmpty() }
-                    ?: RemoteOperationScope.defaultSafeScopes,
-                pairedAtMs = existing?.pairedAtMs ?: System.currentTimeMillis(),
-                lastConnectedMs = System.currentTimeMillis(),
-                revoked = false
-            )
-            repository.upsert(record)
-
-            val session = ActiveEncryptedSession(
-                record = record,
-                socket = socket,
-                dis = dis,
-                dos = dos,
-                cipher = FrameCipher(sessionId, sessionKey, directionSend = "C2S", directionRecv = "S2C")
-            )
-            activeSessions[record.deviceId] = session
-            onSessionEvent(
-                record.deviceId,
-                RemoteDeviceSnapshot(
-                    deviceId = record.deviceId,
-                    status = RemoteConnectionStatus.CONNECTED,
-                    manufacturer = record.manufacturer,
-                    model = record.model,
-                    androidVersion = record.androidVersion,
-                    apiLevel = record.apiLevel,
-                    connectionType = record.connectionType,
-                    lastHeartbeatMs = System.currentTimeMillis(),
-                    diagnosticsSummary = "Authenticated AES-256-GCM session established."
+                val sessionKey = deriveSessionKey(cleanCode, sessionId, clientNonce, serverNonce)
+                val record = RemoteDeviceRecord(
+                    deviceId = "sec_${serverFp.take(12)}",
+                    displayName = peerInfo.optString("model", trimmedHost),
+                    manufacturer = peerInfo.optString("manufacturer", "Unknown"),
+                    model = peerInfo.optString("model", "Unknown"),
+                    androidVersion = peerInfo.optString("androidVersion", "Unknown"),
+                    apiLevel = peerInfo.optInt("apiLevel", 0),
+                    fingerprintSha256 = serverFp,
+                    endpointHost = trimmedHost,
+                    endpointPort = port,
+                    connectionType = RemoteConnectionType.SECURE_REMOTE,
+                    allowedScopes = existing?.allowedScopes?.takeIf { it.isNotEmpty() }
+                        ?: RemoteOperationScope.defaultSafeScopes,
+                    pairedAtMs = existing?.pairedAtMs ?: System.currentTimeMillis(),
+                    lastConnectedMs = System.currentTimeMillis(),
+                    revoked = false
                 )
-            )
-            record
+                repository.upsert(record)
+
+                val session = ActiveEncryptedSession(
+                    record = record,
+                    socket = socket,
+                    dis = dis,
+                    dos = dos,
+                    cipher = FrameCipher(sessionId, sessionKey, directionSend = "C2S", directionRecv = "S2C")
+                )
+                activeSessions[record.deviceId] = session
+                handoffComplete = true
+                onSessionEvent(
+                    record.deviceId,
+                    RemoteDeviceSnapshot(
+                        deviceId = record.deviceId,
+                        status = RemoteConnectionStatus.CONNECTED,
+                        manufacturer = record.manufacturer,
+                        model = record.model,
+                        androidVersion = record.androidVersion,
+                        apiLevel = record.apiLevel,
+                        connectionType = record.connectionType,
+                        lastHeartbeatMs = System.currentTimeMillis(),
+                        diagnosticsSummary = "Authenticated AES-256-GCM session established."
+                    )
+                )
+                record
+            } finally {
+                if (!handoffComplete) {
+                    runCatching { socket.close() }
+                }
+            }
         }
     }
 

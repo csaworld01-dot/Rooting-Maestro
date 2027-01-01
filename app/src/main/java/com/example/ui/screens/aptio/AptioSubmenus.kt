@@ -15,15 +15,19 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -31,8 +35,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.BackupScope
 import com.example.data.model.RootStatusLevel
+import com.example.data.model.ShellExecutionBackend
+import com.example.data.repository.BenchmarkRunRecord
+import com.example.data.repository.BenchmarkTelemetrySummary
+import com.example.data.repository.PowerThermalSnapshot
+import com.example.data.repository.PowerThermalTelemetryEngine
 import com.example.data.repository.SurviveUninstallBackupEngine
+import com.example.data.repository.TechnicianBenchmarksEngine
 import com.example.ui.viewmodel.MaestroUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -50,6 +65,7 @@ internal fun AptioSubmenuContent(
     remoteCallbacks: com.example.ui.screens.material.RemoteControlCallbacks? = null,
     adbCallbacks: com.example.ui.screens.material.AdbTerminalCallbacks? = null,
     onOpenAdbTerminal: (() -> Unit)? = null,
+    execPrivileged: ((String) -> String?)? = null,
     onBack: () -> Unit
 ) {
     Row(
@@ -699,10 +715,125 @@ internal fun AptioSubmenuContent(
                 }
             }
         }
+        AptioSubmenu.BENCHMARKS -> {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
+            val shizukuReady = state.shizukuState.isReady
+            val backend = when {
+                isRooted -> ShellExecutionBackend.ROOT
+                shizukuReady -> ShellExecutionBackend.SHIZUKU
+                else -> ShellExecutionBackend.USER
+            }
+            val modeLabel = when (backend) {
+                ShellExecutionBackend.ROOT -> "Root Mode (uid=0)"
+                ShellExecutionBackend.SHIZUKU -> "Shizuku Mode"
+                else -> "Non-Root Mode"
+            }
+
+            var running by remember { mutableStateOf(false) }
+            var progress by remember { mutableFloatStateOf(0f) }
+            var statusText by remember { mutableStateOf("Ready to run CPU/RAM/Crypto/Storage suite.") }
+            var currentResult by remember { mutableStateOf<BenchmarkRunRecord?>(null) }
+            var liveTelemetry by remember { mutableStateOf<PowerThermalSnapshot?>(null) }
+            var activeDelta by remember { mutableStateOf<BenchmarkTelemetrySummary?>(null) }
+
+            LaunchedEffect(Unit) {
+                currentResult = withContext(Dispatchers.IO) {
+                    TechnicianBenchmarksEngine.loadHistory(context).firstOrNull()
+                }
+            }
+            LaunchedEffect(execPrivileged, running) {
+                if (running) return@LaunchedEffect
+                while (isActive) {
+                    val snap = withContext(Dispatchers.IO) {
+                        runCatching { PowerThermalTelemetryEngine.sample(context, execPrivileged) }.getOrNull()
+                    }
+                    if (snap != null) liveTelemetry = snap
+                    delay(1_500L)
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.testTag("aptio_benchmarks_submenu")) {
+                AptioText("LIVE POWER & THERMALS ($modeLabel)", size = 14.sp, color = AptioColors.RoyalBlue)
+                val snap = liveTelemetry
+                if (snap == null) {
+                    AptioText("Reading battery & thermal sensors...", size = 13.sp, color = AptioColors.DarkGrey)
+                } else {
+                    AptioText(snap.formatPowerLine(), size = 13.sp, lineHeight = 15.sp, color = AptioColors.PureBlack)
+                    val tempParts = buildList {
+                        snap.cpuTempC?.let { add(String.format(Locale.US, "CPU: %.1fC", it)) }
+                        snap.gpuTempC?.let { add(String.format(Locale.US, "GPU: %.1fC", it)) }
+                        snap.batteryTempC?.let { add(String.format(Locale.US, "BAT: %.1fC", it)) }
+                    }
+                    if (tempParts.isNotEmpty()) {
+                        AptioText(tempParts.joinToString(" | "), size = 13.sp, lineHeight = 15.sp, color = AptioColors.RoyalBlue)
+                    }
+                }
+                if (running) {
+                    activeDelta?.let { d ->
+                        d.formatVoltageDropLine()?.let { AptioText(it, size = 12.sp, color = AptioColors.PureBlack) }
+                        d.formatThermalRiseLine()?.let { AptioText(it, size = 12.sp, color = AptioColors.RoyalBlue) }
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                AptioText(
+                    text = if (running) "${(progress * 100).toInt()}% - $statusText" else statusText,
+                    size = 12.sp,
+                    color = AptioColors.DarkGrey
+                )
+                AptioDialogButton(
+                    text = if (running) "[ Running Suite... ]" else "[ Run Full Suite ]",
+                    focused = !running,
+                    tag = "aptio_bench_run_btn",
+                    onClick = {
+                        if (!running) {
+                            running = true
+                            progress = 0f
+                            activeDelta = null
+                            scope.launch {
+                                val rec = TechnicianBenchmarksEngine.runSuite(
+                                    context = context,
+                                    report = state.deviceReport,
+                                    requestedBackend = backend,
+                                    modeLabel = modeLabel,
+                                    execPrivileged = execPrivileged,
+                                    onTelemetryUpdate = { s, summary ->
+                                        liveTelemetry = s
+                                        activeDelta = summary
+                                    }
+                                ) { p, msg ->
+                                    progress = p
+                                    statusText = msg
+                                }
+                                currentResult = rec
+                                activeDelta = rec.telemetrySummary
+                                running = false
+                            }
+                        }
+                    }
+                )
+                currentResult?.let { rec ->
+                    Spacer(Modifier.height(2.dp))
+                    AptioText("LAST SCORE: ${rec.overallScore} PTS (${rec.overallKind.label})", size = 13.sp, color = AptioColors.RoyalBlue)
+                    rec.telemetrySummary?.let { ts ->
+                        ts.formatVoltageDropLine()?.let { AptioText(it, size = 12.sp, color = AptioColors.PureBlack) }
+                        ts.formatThermalRiseLine()?.let { AptioText(it, size = 12.sp, color = AptioColors.PureBlack) }
+                    }
+                    rec.tests.forEach { t ->
+                        AptioText(
+                            String.format(Locale.US, "%-16s %7.1f %s", t.name.take(16), t.score, t.unit),
+                            size = 12.sp,
+                            color = AptioColors.DarkGrey
+                        )
+                    }
+                }
+            }
+        }
         AptioSubmenu.GENERAL_HELP -> {
             AptioText(
                 text = """
-                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.4b
+                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.4b.1
 
                     - Tap top tabs (Main, Advanced, Boot, Security, Save & Exit) or use < / > keys to switch screens.
                     - Use ^ / v to move the blue selection bar across rows. Live descriptions update on the right pane.

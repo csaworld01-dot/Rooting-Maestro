@@ -20,8 +20,12 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.io.RandomAccessFile
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 /**
@@ -35,14 +39,14 @@ object GameHudOverlayController {
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var statsTextView: TextView? = null
+    @Volatile
     private var isShowing: Boolean = false
     private var onCloseCallback: (() -> Unit)? = null
 
     private var frameCount = 0
     private var fpsWindowStartNs = 0L
+    @Volatile
     private var latestFpsEstimate: Int? = null
-    private var prevCpuTotal = -1L
-    private var prevCpuIdle = -1L
 
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -66,14 +70,34 @@ object GameHudOverlayController {
     }
 
     private var updateRunnable: Runnable? = null
+    @Volatile
+    private var telemetryExecutor: ExecutorService? = null
+    private var lastSavedX: Int? = null
+    private var lastSavedY: Int? = null
+    @Volatile
+    private var lastThermalPollMs: Long = 0L
+    @Volatile
+    private var cachedCpuTempC: Float? = null
+    @Volatile
+    private var cachedGpuTempC: Float? = null
+    @Volatile
+    private var activeExecPrivileged: ((String) -> String?)? = null
 
     val active: Boolean
         get() = isShowing
+
+    fun restoreSavedPosition(x: Int, y: Int) {
+        if (x >= 0) lastSavedX = x
+        if (y >= 0) lastSavedY = y
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     fun show(
         context: Context,
         tierShortLabel: String,
+        topOffsetDp: Int = 56,
+        execPrivileged: ((String) -> String?)? = null,
+        onPositionChanged: ((Int, Int) -> Unit)? = null,
         onClosedByUser: (() -> Unit)? = null
     ): Boolean {
         val appCtx = context.applicationContext
@@ -81,118 +105,160 @@ object GameHudOverlayController {
             return false
         }
         onCloseCallback = onClosedByUser
+        activeExecPrivileged = execPrivileged
         if (isShowing) return true
 
-        var started = false
+        val started = AtomicBoolean(false)
+        val latch = CountDownLatch(1)
         val startAction = Runnable {
-            runCatching {
-                val wm = appCtx.getSystemService(WindowManager::class.java) ?: return@runCatching
-                val density = appCtx.resources.displayMetrics.density
-                val padH = (10 * density).roundToInt()
-                val padV = (6 * density).roundToInt()
+            try {
+                runCatching {
+                    val wm = appCtx.getSystemService(WindowManager::class.java) ?: return@runCatching
+                    val density = appCtx.resources.displayMetrics.density
+                    val dm = appCtx.resources.displayMetrics
+                    val padH = (10 * density).roundToInt()
+                    val padV = (6 * density).roundToInt()
 
-                val container = LinearLayout(appCtx).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(padH, padV, padH, padV)
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 14 * density
-                        setColor(Color.argb(215, 16, 22, 32))
-                        setStroke((1 * density).roundToInt().coerceAtLeast(1), Color.argb(180, 96, 165, 250))
-                    }
-                }
-
-                val tv = TextView(appCtx).apply {
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    typeface = Typeface.MONOSPACE
-                    text = "[$tierShortLabel] Reading telemetry..."
-                }
-
-                val closeBtn = TextView(appCtx).apply {
-                    setTextColor(Color.rgb(252, 165, 165))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    text = " × "
-                    contentDescription = "Close Game Booster HUD"
-                    setPadding((8 * density).roundToInt(), 0, 0, 0)
-                    setOnClickListener {
-                        stop(appCtx)
-                        onCloseCallback?.invoke()
-                    }
-                }
-
-                container.addView(tv)
-                container.addView(closeBtn)
-
-                val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    @Suppress("DEPRECATION")
-                    WindowManager.LayoutParams.TYPE_PHONE
-                }
-
-                val params = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    layoutType,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.TOP or Gravity.START
-                    x = (16 * density).roundToInt()
-                    y = (96 * density).roundToInt()
-                }
-
-                var initialX = 0
-                var initialY = 0
-                var touchX = 0f
-                var touchY = 0f
-                container.setOnTouchListener { _, event ->
-                    when (event.action) {
-                        MotionEvent.ACTION_DOWN -> {
-                            initialX = params.x
-                            initialY = params.y
-                            touchX = event.rawX
-                            touchY = event.rawY
-                            true
+                    val container = LinearLayout(appCtx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(padH, padV, padH, padV)
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 14 * density
+                            setColor(Color.argb(220, 14, 20, 30))
+                            setStroke((1 * density).roundToInt().coerceAtLeast(1), Color.argb(190, 96, 165, 250))
                         }
-                        MotionEvent.ACTION_MOVE -> {
-                            params.x = initialX + (event.rawX - touchX).roundToInt()
-                            params.y = initialY + (event.rawY - touchY).roundToInt()
-                            runCatching { wm.updateViewLayout(container, params) }
-                            true
+                    }
+
+                    val tv = TextView(appCtx).apply {
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        typeface = Typeface.MONOSPACE
+                        text = "[$tierShortLabel] Reading telemetry..."
+                    }
+
+                    val closeBtn = TextView(appCtx).apply {
+                        setTextColor(Color.rgb(252, 165, 165))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        text = " × "
+                        contentDescription = "Close Game Booster HUD"
+                        setPadding((8 * density).roundToInt(), 0, 0, 0)
+                        setOnClickListener {
+                            stop(appCtx)
+                            onCloseCallback?.invoke()
                         }
-                        else -> false
                     }
-                }
 
-                wm.addView(container, params)
-                windowManager = wm
-                overlayView = container
-                statsTextView = tv
-                isShowing = true
-                started = true
-                fpsWindowStartNs = 0L
-                frameCount = 0
-                latestFpsEstimate = null
-                prevCpuTotal = -1L
-                prevCpuIdle = -1L
+                    container.addView(tv)
+                    container.addView(closeBtn)
 
-                Choreographer.getInstance().postFrameCallback(frameCallback)
-
-                val ticker = object : Runnable {
-                    override fun run() {
-                        if (!isShowing) return
-                        val line = buildReadOnlyHudLine(appCtx, tierShortLabel)
-                        statsTextView?.text = line
-                        mainHandler.postDelayed(this, 1000L)
+                    val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    } else {
+                        @Suppress("DEPRECATION")
+                        WindowManager.LayoutParams.TYPE_PHONE
                     }
+
+                    val statusBarResId = appCtx.resources.getIdentifier("status_bar_height", "dimen", "android")
+                    val statusBarPx = if (statusBarResId > 0) {
+                        appCtx.resources.getDimensionPixelSize(statusBarResId)
+                    } else {
+                        (24 * density).roundToInt()
+                    }
+                    val safeTopOffsetPx = statusBarPx + (topOffsetDp.coerceIn(0, 180) * density).roundToInt()
+                    val maxX = (dm.widthPixels - (80 * density).roundToInt()).coerceAtLeast(0)
+                    val maxY = (dm.heightPixels - (60 * density).roundToInt()).coerceAtLeast(0)
+
+                    val params = WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        layoutType,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.START
+                        x = (lastSavedX ?: (16 * density).roundToInt()).coerceIn(0, maxX)
+                        y = (lastSavedY ?: safeTopOffsetPx).coerceIn(statusBarPx, maxY)
+                    }
+
+                    var initialX = 0
+                    var initialY = 0
+                    var touchX = 0f
+                    var touchY = 0f
+                    container.setOnTouchListener { _, event ->
+                        when (event.action) {
+                            MotionEvent.ACTION_DOWN -> {
+                                initialX = params.x
+                                initialY = params.y
+                                touchX = event.rawX
+                                touchY = event.rawY
+                                true
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                val curMaxX = (appCtx.resources.displayMetrics.widthPixels - (60 * density).roundToInt()).coerceAtLeast(0)
+                                val curMaxY = (appCtx.resources.displayMetrics.heightPixels - (48 * density).roundToInt()).coerceAtLeast(0)
+                                params.x = (initialX + (event.rawX - touchX).roundToInt()).coerceIn(0, curMaxX)
+                                params.y = (initialY + (event.rawY - touchY).roundToInt()).coerceIn(0, curMaxY)
+                                lastSavedX = params.x
+                                lastSavedY = params.y
+                                runCatching { wm.updateViewLayout(container, params) }
+                                true
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                onPositionChanged?.invoke(params.x, params.y)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+
+                    wm.addView(container, params)
+                    windowManager = wm
+                    overlayView = container
+                    statsTextView = tv
+                    isShowing = true
+                    started.set(true)
+                    fpsWindowStartNs = 0L
+                    frameCount = 0
+                    latestFpsEstimate = null
+                    lastThermalPollMs = 0L
+                    cachedCpuTempC = null
+                    cachedGpuTempC = null
+
+                    telemetryExecutor?.shutdownNow()
+                    val executor = Executors.newSingleThreadExecutor { r ->
+                        Thread(r, "maestro-hud-telemetry").apply { isDaemon = true }
+                    }
+                    telemetryExecutor = executor
+
+                    Choreographer.getInstance().postFrameCallback(frameCallback)
+
+                    val ticker = object : Runnable {
+                        override fun run() {
+                            if (!isShowing) return
+                            val exec = telemetryExecutor
+                            if (exec != null && !exec.isShutdown) {
+                                runCatching {
+                                    exec.execute {
+                                        if (!isShowing) return@execute
+                                        val line = buildReadOnlyHudLine(appCtx, tierShortLabel)
+                                        mainHandler.post {
+                                            if (isShowing) statsTextView?.text = line
+                                        }
+                                    }
+                                }
+                            }
+                            mainHandler.postDelayed(this, 1000L)
+                        }
+                    }
+                    updateRunnable = ticker
+                    mainHandler.post(ticker)
                 }
-                updateRunnable = ticker
-                mainHandler.post(ticker)
+            } finally {
+                latch.countDown()
             }
         }
 
@@ -200,14 +266,36 @@ object GameHudOverlayController {
             startAction.run()
         } else {
             mainHandler.post(startAction)
-            started = true
+            runCatching { latch.await(1500L, TimeUnit.MILLISECONDS) }
         }
-        return started
+        return started.get()
+    }
+
+    fun applyTopOffsetDp(context: Context, topOffsetDp: Int) {
+        lastSavedY = null
+        val appCtx = context.applicationContext
+        mainHandler.post {
+            val view = overlayView ?: return@post
+            val wm = windowManager ?: return@post
+            val params = view.layoutParams as? WindowManager.LayoutParams ?: return@post
+            val density = appCtx.resources.displayMetrics.density
+            val statusBarResId = appCtx.resources.getIdentifier("status_bar_height", "dimen", "android")
+            val statusBarPx = if (statusBarResId > 0) {
+                appCtx.resources.getDimensionPixelSize(statusBarResId)
+            } else {
+                (24 * density).roundToInt()
+            }
+            val maxY = (appCtx.resources.displayMetrics.heightPixels - (60 * density).roundToInt()).coerceAtLeast(0)
+            params.y = (statusBarPx + (topOffsetDp.coerceIn(0, 180) * density).roundToInt()).coerceIn(0, maxY)
+            lastSavedY = params.y
+            runCatching { wm.updateViewLayout(view, params) }
+        }
     }
 
     fun stop(context: Context? = null) {
         val stopAction = Runnable {
             isShowing = false
+            activeExecPrivileged = null
             updateRunnable?.let { mainHandler.removeCallbacks(it) }
             updateRunnable = null
             runCatching { Choreographer.getInstance().removeFrameCallback(frameCallback) }
@@ -219,6 +307,8 @@ object GameHudOverlayController {
             overlayView = null
             statsTextView = null
             windowManager = null
+            telemetryExecutor?.shutdownNow()
+            telemetryExecutor = null
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             stopAction.run()
@@ -257,10 +347,40 @@ object GameHudOverlayController {
         wifiLock = null
     }
 
+    internal fun formatHudLine(
+        tierShortLabel: String,
+        fpsEstimate: Int?,
+        ramText: String?,
+        cpuTempC: Float?,
+        gpuTempC: Float?,
+        batteryTempC: Float?,
+        batteryPercent: Int?,
+        isChargingOrPlugged: Boolean
+    ): String {
+        val parts = mutableListOf<String>()
+        parts += tierShortLabel
+        parts += fpsEstimate?.let { "${it}fps*" } ?: "--fps*"
+        if (!ramText.isNullOrBlank()) {
+            parts += "RAM $ramText"
+        }
+        // Only render CPU/GPU temperature tags when valid sensor readings exist (no "N/A" clutter)
+        cpuTempC?.takeIf { it > 0f && it <= 130f }?.let {
+            parts += String.format(Locale.US, "CPU %.0f°C", it)
+        }
+        gpuTempC?.takeIf { it > 0f && it <= 130f }?.let {
+            parts += String.format(Locale.US, "GPU %.0f°C", it)
+        }
+        batteryTempC?.takeIf { it > 0f && it <= 130f }?.let {
+            parts += String.format(Locale.US, "BAT %.1f°C", it)
+        }
+        batteryPercent?.let { pct ->
+            val bolt = if (isChargingOrPlugged) "⚡" else ""
+            parts += "$bolt$pct%"
+        }
+        return parts.joinToString(" | ")
+    }
+
     internal fun buildReadOnlyHudLine(context: Context, tierShortLabel: String): String {
-        val fpsText = latestFpsEstimate?.let { "${it}fps*" } ?: "--fps*"
-        val cpuPct = readCpuUsagePercent()
-        val cpuText = cpuPct?.let { "${it}%" } ?: "N/A"
         val ramText = runCatching {
             val am = context.getSystemService(ActivityManager::class.java)
             val mi = ActivityManager.MemoryInfo()
@@ -268,42 +388,30 @@ object GameHudOverlayController {
             val totalMb = (mi.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
             val usedMb = ((mi.totalMem - mi.availMem).coerceAtLeast(0L)) / (1024L * 1024L)
             String.format(Locale.US, "%.1f/%.1fG", usedMb / 1024.0, totalMb / 1024.0)
-        }.getOrDefault("N/A")
+        }.getOrNull()
 
-        val battery = runCatching { BatteryDiagnosticsEngine.inspect(context) }.getOrNull()
-        val tempText = battery?.temperatureC?.let { String.format(Locale.US, "%.1f°C", it) } ?: "N/A"
-        val batText = battery?.levelPercent?.let { "$it%" } ?: "N/A"
-
-        return "$tierShortLabel | $fpsText | CPU $cpuText | RAM $ramText | $tempText | BAT $batText"
-    }
-
-    private fun readCpuUsagePercent(): Int? {
-        return runCatching {
-            RandomAccessFile("/proc/stat", "r").use { raf ->
-                val line = raf.readLine() ?: return null
-                val parts = line.trim().split(Regex("\\s+"))
-                if (parts.size < 5 || parts[0] != "cpu") return null
-                val user = parts[1].toLongOrNull() ?: return null
-                val nice = parts[2].toLongOrNull() ?: 0L
-                val sys = parts[3].toLongOrNull() ?: 0L
-                val idle = parts[4].toLongOrNull() ?: return null
-                val iowait = parts.getOrNull(5)?.toLongOrNull() ?: 0L
-                val irq = parts.getOrNull(6)?.toLongOrNull() ?: 0L
-                val softirq = parts.getOrNull(7)?.toLongOrNull() ?: 0L
-                val total = user + nice + sys + idle + iowait + irq + softirq
-                val totalIdle = idle + iowait
-
-                val pct = if (prevCpuTotal >= 0 && total > prevCpuTotal) {
-                    val dTotal = total - prevCpuTotal
-                    val dIdle = (totalIdle - prevCpuIdle).coerceAtLeast(0L)
-                    (((dTotal - dIdle) * 100.0) / dTotal).roundToInt().coerceIn(0, 100)
-                } else {
-                    null
-                }
-                prevCpuTotal = total
-                prevCpuIdle = totalIdle
-                pct
+        val now = System.currentTimeMillis()
+        val snap = runCatching {
+            if (now - lastThermalPollMs >= 2_000L) {
+                lastThermalPollMs = now
+                val full = PowerThermalTelemetryEngine.sample(context, activeExecPrivileged)
+                cachedCpuTempC = full.cpuTempC
+                cachedGpuTempC = full.gpuTempC
+                full
+            } else {
+                PowerThermalTelemetryEngine.sample(context, execPrivileged = null)
             }
         }.getOrNull()
+
+        return formatHudLine(
+            tierShortLabel = tierShortLabel,
+            fpsEstimate = latestFpsEstimate,
+            ramText = ramText,
+            cpuTempC = cachedCpuTempC ?: snap?.cpuTempC,
+            gpuTempC = cachedGpuTempC ?: snap?.gpuTempC,
+            batteryTempC = snap?.batteryTempC,
+            batteryPercent = snap?.batteryPercent,
+            isChargingOrPlugged = snap?.let { it.isCharging || it.isPluggedIn } ?: false
+        )
     }
 }

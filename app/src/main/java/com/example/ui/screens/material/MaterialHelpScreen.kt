@@ -356,11 +356,31 @@ fun MaterialHelpScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Rooting Maestro v1.4b (Build ${com.example.BuildConfig.VERSION_CODE})",
+                            text = "Rooting Maestro v1.4b.1 (Build ${com.example.BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "v1.4b.1 — Live Power, Voltage & Multi-Sensor Thermals",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "• Added shared Power & Thermal Telemetry helper (BatteryManager charging/plug/voltage/current/wattage with OEM µA/mA normalization + CPU/GPU thermal_zone scanning across Root, Shizuku, ADB, and HardwarePropertiesManager fallback).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Upgraded Benchmarks across Material 3, Award BIOS, and AMI Aptio with Live Power & Thermals plus min voltage (Vdroop) and peak CPU/GPU/Battery thermal delta tracking.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Upgraded the floating Game Booster HUD overlay with charging bolt indicator, compact CPU/GPU/Battery temperatures (hiding unavailable sensors), configurable top margin offset, and persisted drag position.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             text = "v1.4b — Standalone ADB Client & ADB Terminal",
                             style = MaterialTheme.typography.labelMedium,

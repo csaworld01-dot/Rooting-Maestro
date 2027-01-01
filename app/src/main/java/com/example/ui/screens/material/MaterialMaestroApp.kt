@@ -431,7 +431,8 @@ fun MaterialMaestroApp(
                                 TechnicianSection.WIFI_DIAGNOSTICS -> MaterialWifiDiagnosticsScreen()
                                 TechnicianSection.BENCHMARKS -> MaterialBenchmarksScreen(
                                     state = state,
-                                    onShowMessage = viewModel::showMessage
+                                    onShowMessage = viewModel::showMessage,
+                                    execPrivileged = viewModel::readPrivilegedThermalsSync
                                 )
                                 TechnicianSection.DEVICE_HEALTH -> MaterialDeviceHealthScreen()
                                 TechnicianSection.LOG_ANALYZER -> MaterialLogAnalyzerScreen(

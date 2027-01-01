@@ -223,7 +223,8 @@ data class GameBoosterSettings(
     val dndEnabled: Boolean = true,
     val displayLockEnabled: Boolean = false,
     val freezeBackgroundApps: Boolean = false,
-    val aotCompileGame: Boolean = false
+    val aotCompileGame: Boolean = false,
+    val hudTopOffsetDp: Int = 56
 )
 
 data class GameBoosterPermissionStatus(

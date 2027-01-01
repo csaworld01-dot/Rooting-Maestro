@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -298,7 +299,7 @@ internal fun GameBoosterSettingsCard(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 ToggleWithPermissionRow(
                     title = "Live HUD Overlay (read-only)",
-                    subtitle = "FPS estimate, CPU*, RAM, temp, battery pill over game",
+                    subtitle = "FPS*, RAM, CPU/GPU/BAT temps & ⚡charging (drag to move)",
                     checked = settings.hudEnabled,
                     enabled = true,
                     needsPermission = !permissions.canDrawOverlays,
@@ -307,6 +308,44 @@ internal fun GameBoosterSettingsCard(
                     onGrant = { onRequestPermission("overlay") },
                     testTag = "gb_toggle_hud"
                 )
+                if (settings.hudEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "HUD top offset:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        listOf(24, 56, 84, 112).forEach { dp ->
+                            val selected = settings.hudTopOffsetDp == dp
+                            Surface(
+                                onClick = { onUpdateSettings(settings.copy(hudTopOffsetDp = dp)) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("gb_hud_offset_$dp")
+                            ) {
+                                Text(
+                                    text = "${dp}dp",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 ToggleWithPermissionRow(
                     title = "Do Not Disturb during session",
                     subtitle = "Silences distracting alerts, auto-restores on exit",

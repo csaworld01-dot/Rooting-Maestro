@@ -338,6 +338,10 @@ fun AwardBiosRootShell(
                             onCopyText = viewModel::copyCommand
                         )
                     )
+                    BiosScreen.BENCHMARKS -> BiosBenchmarksScreen(
+                        state = state,
+                        execPrivileged = viewModel::readPrivilegedThermalsSync
+                    )
                     BiosScreen.DEVICE_INFO -> BiosDeviceInfoScreen(
                         state = state,
                         onRefresh = viewModel::refreshDeviceInfo

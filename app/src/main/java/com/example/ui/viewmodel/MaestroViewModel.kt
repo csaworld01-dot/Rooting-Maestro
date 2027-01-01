@@ -377,7 +377,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                                 dndEnabled = stored.gbDndEnabled,
                                 displayLockEnabled = stored.gbDisplayLockEnabled,
                                 freezeBackgroundApps = stored.gbFreezeBgApps,
-                                aotCompileGame = stored.gbAotCompileGame
+                                aotCompileGame = stored.gbAotCompileGame,
+                                hudTopOffsetDp = stored.gbHudTopOffsetDp
                             ),
                             tier = GameBoosterEngine.detectTier(
                                 isRooted = state.rootAccess.status == RootStatusLevel.GRANTED,
@@ -389,6 +390,10 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                         )
                     ).also {
                         AndroidApiCompatEngine.setRuntimeCapOverride(stored.apiCapOverride)
+                        com.example.data.repository.GameHudOverlayController.restoreSavedPosition(
+                            stored.gbHudSavedX,
+                            stored.gbHudSavedY
+                        )
                     }
                 }
                 if (!recoveredSnapshotHandled) {
@@ -2372,16 +2377,42 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateGameBoosterSettings(settings: com.example.data.model.GameBoosterSettings) {
+        val prevOffset = _uiState.value.gameBooster.settings.hudTopOffsetDp
         _uiState.update { it.copy(gameBooster = it.gameBooster.copy(settings = settings)) }
+        if (prevOffset != settings.hudTopOffsetDp) {
+            viewModelScope.launch { preferences.clearGameBoosterHudSavedY() }
+            if (com.example.data.repository.GameHudOverlayController.active) {
+                com.example.data.repository.GameHudOverlayController.applyTopOffsetDp(getApplication(), settings.hudTopOffsetDp)
+            }
+        }
         viewModelScope.launch {
             preferences.setGameBoosterSettings(
                 hudEnabled = settings.hudEnabled,
                 dndEnabled = settings.dndEnabled,
                 displayLockEnabled = settings.displayLockEnabled,
                 freezeBackgroundApps = settings.freezeBackgroundApps,
-                aotCompileGame = settings.aotCompileGame
+                aotCompileGame = settings.aotCompileGame,
+                hudTopOffsetDp = settings.hudTopOffsetDp
             )
         }
+    }
+
+    fun readPrivilegedThermalsSync(cmd: String): String? {
+        val state = _uiState.value
+        val suPath = state.rootAccess.suPathFound
+        if (state.rootAccess.status == RootStatusLevel.GRANTED && !suPath.isNullOrBlank()) {
+            val res = runSuScriptCompat(suPath, cmd, 5L)
+            if (res.stdout.isNotBlank()) return res.stdout
+        }
+        if (state.shizukuState.isReady) {
+            val res = ShizukuShellManager.runShizukuCommandSync(cmd, 5L)
+            if (res.stdout.isNotBlank()) return res.stdout
+        }
+        if (state.adbTerminal.isConnected) {
+            val res = adbTerminalManager.runShellSyncForGameBooster(cmd, 5L)
+            if (res.stdout.isNotBlank()) return res.stdout
+        }
+        return null
     }
 
     fun setRootModeSafeguardEnabled(enabled: Boolean) {
@@ -2613,6 +2644,11 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 hudShown = com.example.data.repository.GameHudOverlayController.show(
                     context = ctx,
                     tierShortLabel = tier.shortLabel,
+                    topOffsetDp = settings.hudTopOffsetDp,
+                    execPrivileged = { cmd -> readPrivilegedThermalsSync(cmd) },
+                    onPositionChanged = { x, y ->
+                        viewModelScope.launch { preferences.setGameBoosterHudPosition(x, y) }
+                    },
                     onClosedByUser = {
                         _uiState.update { s -> s.copy(gameBooster = s.gameBooster.copy(hudActive = false)) }
                     }
@@ -3248,7 +3284,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val bundle = BackupBundle(
             manifest = BackupManifest(
                 formatVersion = SurviveUninstallBackupEngine.BACKUP_FORMAT_VERSION,
-                appVersion = "1.4b",
+                appVersion = "1.4b.1",
                 scope = scope,
                 createdAtMs = System.currentTimeMillis(),
                 isAutoBackup = isAutoBackup

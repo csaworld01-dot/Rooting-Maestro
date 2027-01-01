@@ -209,6 +209,13 @@ fun BiosMainMenuScreen(
             },
             helpText = "Dedicated standalone ADB-only terminal (pair/connect Wireless Debugging 127.0.0.1, adb shell, no su/root).",
             testTag = "bios_menu_adb_terminal"
+        ),
+        BiosMenuEntry(
+            index = 19,
+            title = "Benchmarks [PWR/TMP]",
+            rightTag = "TELEM",
+            helpText = "Live Power & Multi-Sensor Thermals (V, mA, W, CPU/GPU/BAT) plus CPU/RAM/Crypto/Storage benchmark suite with Vdroop and thermal rise deltas.",
+            testTag = "bios_menu_benchmarks"
         )
     )
 
@@ -236,6 +243,7 @@ fun BiosMainMenuScreen(
             16 -> onNavigate(BiosScreen.SAFEGUARD_SETTINGS)
             17 -> onNavigate(BiosScreen.REMOTE_CONTROL)
             18 -> onNavigate(BiosScreen.ADB_TERMINAL)
+            19 -> onNavigate(BiosScreen.BENCHMARKS)
         }
     }
 
@@ -451,7 +459,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.4b",
+            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.4b.1",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)

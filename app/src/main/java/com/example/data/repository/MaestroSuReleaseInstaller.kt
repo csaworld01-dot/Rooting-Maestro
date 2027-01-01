@@ -429,7 +429,7 @@ object MaestroSuReleaseInstaller {
                 readTimeout = 25_000
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", accept)
-                setRequestProperty("User-Agent", "RootingMaestro/1.4b")
+                setRequestProperty("User-Agent", "RootingMaestro/1.4b.1")
             }
             try {
                 val code = conn.responseCode
