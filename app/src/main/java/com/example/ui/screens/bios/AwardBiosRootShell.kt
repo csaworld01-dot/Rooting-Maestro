@@ -317,6 +317,25 @@ fun AwardBiosRootShell(
                             onDismissPendingOp = viewModel::dismissPendingRemoteOp,
                             onDisconnectDevice = viewModel::disconnectRemoteDevice,
                             onRevokeDevice = viewModel::revokeRemoteDevice
+                        ),
+                        onOpenAdbTerminal = { viewModel.navigateBios(BiosScreen.ADB_TERMINAL) }
+                    )
+                    BiosScreen.ADB_TERMINAL -> BiosAdbTerminalScreen(
+                        adbState = state.adbTerminal,
+                        callbacks = com.example.ui.screens.material.AdbTerminalCallbacks(
+                            onRefreshEnv = viewModel::refreshAdbTerminalEnv,
+                            onUpdateHost = viewModel::updateAdbPairHost,
+                            onUpdatePairPort = viewModel::updateAdbPairPort,
+                            onUpdatePairCode = viewModel::updateAdbPairCode,
+                            onUpdateConnectPort = viewModel::updateAdbConnectPort,
+                            onPairAndConnect = viewModel::pairAndConnectAdbLoopback,
+                            onRunCommand = viewModel::runAdbTerminalCommand,
+                            onStopCommand = viewModel::stopAdbTerminalCommand,
+                            onDisconnect = viewModel::disconnectAdbTerminal,
+                            onKillServer = viewModel::killAdbServer,
+                            onClear = viewModel::clearAdbTerminal,
+                            onReset = viewModel::resetAdbTerminal,
+                            onCopyText = viewModel::copyCommand
                         )
                     )
                     BiosScreen.DEVICE_INFO -> BiosDeviceInfoScreen(

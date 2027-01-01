@@ -69,6 +69,7 @@ internal fun GameBoosterTierAndCapabilitiesCard(
     val badgeColor = when (tier) {
         GameBoosterTier.ROOT -> Color(0xFF10B981)
         GameBoosterTier.SHIZUKU -> Color(0xFF3B82F6)
+        GameBoosterTier.ADB -> Color(0xFF06B6D4)
         GameBoosterTier.NO_ROOT -> Color(0xFFF59E0B)
     }
 
@@ -182,6 +183,17 @@ internal fun GameBoosterTierAndCapabilitiesCard(
                         "Cannot change CPU/GPU kernel governors or min frequencies",
                         "Cannot alter oom_score_adj (LMK lock) or thermal trip points",
                         "Does not bypass hardware thermal limits"
+                    )
+                    GameBoosterTier.ADB -> listOf(
+                        "All No-Root features + read-only Live HUD",
+                        "Local Wireless Debugging ADB shell (uid=2000) without root",
+                        "Game Mode performance (API 31+, restores standard on exit)",
+                        "Optional freeze/suspend non-system background apps (unsuspends on exit)",
+                        "0.5x animation scales, max refresh rate pin & optional AOT compile (-m speed)"
+                    ) to listOf(
+                        "Cannot change CPU/GPU kernel governors or min frequencies",
+                        "Cannot alter oom_score_adj (LMK lock) or thermal trip points",
+                        "Requires active ADB Terminal connection (127.0.0.1)"
                     )
                     GameBoosterTier.ROOT -> listOf(
                         "Per-cluster CPU governor & safe min freq (<= stock max)",
@@ -317,11 +329,12 @@ internal fun GameBoosterSettingsCard(
                     onGrant = { onRequestPermission("write_settings") },
                     testTag = "gb_toggle_display_lock"
                 )
+                val shellTierActive = tier == GameBoosterTier.SHIZUKU || tier == GameBoosterTier.ADB
                 ToggleWithPermissionRow(
-                    title = "Freeze background apps (Shizuku only)",
+                    title = "Freeze background apps (Shizuku / ADB)",
                     subtitle = "Suspends non-system 3rd-party apps; unsuspends on exit",
-                    checked = settings.freezeBackgroundApps && tier == GameBoosterTier.SHIZUKU,
-                    enabled = tier == GameBoosterTier.SHIZUKU,
+                    checked = settings.freezeBackgroundApps && shellTierActive,
+                    enabled = shellTierActive,
                     needsPermission = false,
                     permissionButtonLabel = "",
                     onToggle = { onUpdateSettings(settings.copy(freezeBackgroundApps = it)) },
@@ -329,10 +342,10 @@ internal fun GameBoosterSettingsCard(
                     testTag = "gb_toggle_freeze_bg"
                 )
                 ToggleWithPermissionRow(
-                    title = "AOT compile game (Shizuku only)",
+                    title = "AOT compile game (Shizuku / ADB)",
                     subtitle = "Runs cmd package compile -m speed before launch",
-                    checked = settings.aotCompileGame && tier == GameBoosterTier.SHIZUKU,
-                    enabled = tier == GameBoosterTier.SHIZUKU,
+                    checked = settings.aotCompileGame && shellTierActive,
+                    enabled = shellTierActive,
                     needsPermission = false,
                     permissionButtonLabel = "",
                     onToggle = { onUpdateSettings(settings.copy(aotCompileGame = it)) },

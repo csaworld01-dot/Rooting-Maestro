@@ -195,6 +195,20 @@ fun BiosMainMenuScreen(
             rightTag = if (state.remoteControl.secureListenerActive) "HOSTING" else "${state.remoteControl.trustedDevices.size} DEV",
             helpText = "Authorized USB/Wireless ADB and AES-256-GCM encrypted peer control with pairing code, pinning, allowlist & audit log.",
             testTag = "bios_menu_remote_control"
+        ),
+        BiosMenuEntry(
+            index = 18,
+            title = "ADB Terminal [libadb.so]",
+            rightTag = when (state.adbTerminal.connectionState) {
+                com.example.data.model.AdbConnectionState.CONNECTED -> "CONN"
+                com.example.data.model.AdbConnectionState.PAIRING -> "PAIR"
+                com.example.data.model.AdbConnectionState.CONNECTING -> "TRY"
+                com.example.data.model.AdbConnectionState.UNAUTHORIZED -> "UNAUTH"
+                com.example.data.model.AdbConnectionState.ERROR -> "ERR"
+                com.example.data.model.AdbConnectionState.DISCONNECTED -> "NO ROOT"
+            },
+            helpText = "Dedicated standalone ADB-only terminal (pair/connect Wireless Debugging 127.0.0.1, adb shell, no su/root).",
+            testTag = "bios_menu_adb_terminal"
         )
     )
 
@@ -221,6 +235,7 @@ fun BiosMainMenuScreen(
             15 -> onNavigate(BiosScreen.BACKUP_SYSTEM)
             16 -> onNavigate(BiosScreen.SAFEGUARD_SETTINGS)
             17 -> onNavigate(BiosScreen.REMOTE_CONTROL)
+            18 -> onNavigate(BiosScreen.ADB_TERMINAL)
         }
     }
 
@@ -436,7 +451,7 @@ fun BiosMainMenuScreen(
 
         // Authentic bottom copyright line
         Text(
-            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.4a",
+            text = "POST OK  •  API ${AndroidApiCompatEngine.effectiveApi(state.deviceReport?.sdkInt ?: 24, state.apiCapOverride)}/${state.deviceReport?.sdkInt ?: "--"}  •  ROOTING MAESTRO v1.4b",
             style = BiosTextStyles.BodyCompact,
             color = AwardBiosColors.VgaWhite,
             modifier = Modifier.align(Alignment.CenterHorizontally)

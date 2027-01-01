@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.rootingmaestro.xkmvqp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 19
-    versionName = "1.4a"
+    versionCode = 20
+    versionName = "1.4b"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -67,6 +67,11 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
   }
 }
 

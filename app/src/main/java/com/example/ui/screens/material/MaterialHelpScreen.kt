@@ -356,11 +356,31 @@ fun MaterialHelpScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Rooting Maestro v1.4a (Build ${com.example.BuildConfig.VERSION_CODE})",
+                            text = "Rooting Maestro v1.4b (Build ${com.example.BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "v1.4b — Standalone ADB Client & ADB Terminal",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "• Added standalone libadb.so client engine (jniLibs packaging for arm64-v8a, armeabi-v7a, x86, x86_64) with private HOME, TMPDIR, and ADB_VENDOR_KEYS isolation and API 25–29 TCP/IP vs API 30+ Wireless Debugging routing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Added dedicated ADB-only Terminal (3rd execution surface alongside Root Terminal & Shell card) with split-screen Pair & Connect bar, streaming stdout/stderr, and command normalization.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Added Game Booster ADB Mode (uid=2000) and clear UI separation between local ADB client and opt-in Secure Remote Host across Material 3, Award BIOS, and AMI Aptio.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             text = "v1.4a — 2027 Development Update (Pre-release)",
                             style = MaterialTheme.typography.labelMedium,

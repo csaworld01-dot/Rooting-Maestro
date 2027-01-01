@@ -11,15 +11,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +48,8 @@ internal fun AptioSubmenuContent(
     onSetMakeEasier: (Boolean) -> Unit = {},
     labV14Callbacks: com.example.ui.screens.material.SecretLabV14Callbacks? = null,
     remoteCallbacks: com.example.ui.screens.material.RemoteControlCallbacks? = null,
+    adbCallbacks: com.example.ui.screens.material.AdbTerminalCallbacks? = null,
+    onOpenAdbTerminal: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     Row(
@@ -598,12 +604,105 @@ internal fun AptioSubmenuContent(
                         AptioDialogButton("[ Revoke ]", false, "aptio_rem_rev_${dev.deviceId}") { cb?.onRevokeDevice?.invoke(dev.deviceId) }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                AptioText("Local ADB Client (separate from Secure Remote Host):", size = 13.sp, color = AptioColors.DarkGrey)
+                if (onOpenAdbTerminal != null) {
+                    AptioDialogButton("[ Open ADB Terminal (No Root) ]", false, "aptio_remote_open_adb") {
+                        onOpenAdbTerminal()
+                    }
+                }
+            }
+        }
+        AptioSubmenu.ADB_TERMINAL -> {
+            val adb = state.adbTerminal
+            val cb = adbCallbacks
+            var cmdText by rememberSaveable { mutableStateOf("") }
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.testTag("aptio_adb_terminal")) {
+                AptioText("ADB ONLY • NO ROOT (libadb.so)", size = 14.sp, color = AptioColors.RoyalBlue)
+                AptioText(
+                    "STATUS: ${adb.statusBadgeText}",
+                    size = 13.sp,
+                    color = AptioColors.PureBlack
+                )
+                AptioText(
+                    "TARGET: ${adb.activeTarget.ifBlank { "${adb.pairHost}:${adb.connectPort.ifBlank { "----" }}" }} | BIN: ${adb.binaryInfo.source.shortBadge}",
+                    size = 12.sp,
+                    color = AptioColors.DarkGrey
+                )
+                adb.errorMessage?.let { AptioText("ERR: $it", size = 12.sp, color = AptioColors.RoyalBlue) }
+
+                AptioText("PAIR & CONNECT (${adb.connectStrategy.shortLabel}):", size = 13.sp, color = AptioColors.RoyalBlue)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    AptioMiniField("Pair Port", adb.pairPort, Modifier.weight(1f), "aptio_adb_pair_port") {
+                        cb?.onUpdatePairPort?.invoke(it)
+                    }
+                    AptioMiniField("6-Digit Code", adb.pairCode, Modifier.weight(1f), "aptio_adb_pair_code") {
+                        cb?.onUpdatePairCode?.invoke(it)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    AptioMiniField("Connect Port", adb.connectPort, Modifier.weight(1f), "aptio_adb_conn_port") {
+                        cb?.onUpdateConnectPort?.invoke(it)
+                    }
+                    AptioDialogButton("[ Pair+Conn ]", true, "aptio_adb_pair_btn") {
+                        cb?.onPairAndConnect?.invoke()
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    AptioDialogButton("[ Connect ]", false, "aptio_adb_conn_btn") {
+                        val port = adb.connectPort.trim()
+                        if (port.isNotEmpty()) cb?.onRunCommand?.invoke("adb connect ${adb.pairHost}:$port")
+                    }
+                    AptioDialogButton("[ Devices ]", false, "aptio_adb_devices_btn") { cb?.onRunCommand?.invoke("adb devices -l") }
+                    AptioDialogButton("[ id ]", false, "aptio_adb_id_btn") { cb?.onRunCommand?.invoke("shell id") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    AptioDialogButton("[ Kill Srv ]", false, "aptio_adb_kill_btn") { cb?.onKillServer?.invoke() }
+                    AptioDialogButton("[ Disc ]", false, "aptio_adb_disc_btn") { cb?.onDisconnect?.invoke() }
+                    AptioDialogButton("[ Clear ]", false, "aptio_adb_clear_btn") { cb?.onClear?.invoke() }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, AptioColors.PureBlack)
+                        .background(AptioColors.PureWhite)
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    val visibleLines = adb.lines.takeLast(14)
+                    if (visibleLines.isEmpty()) {
+                        AptioText("adb> Ready. Type 'help' or 'devices'.", size = 12.sp, color = AptioColors.DarkGrey)
+                    } else {
+                        visibleLines.forEach { ln ->
+                            val isErr = ln.kind == com.example.data.repository.TerminalLineKind.STDERR
+                            AptioText(
+                                text = ln.text,
+                                size = 12.sp,
+                                lineHeight = 14.sp,
+                                color = if (isErr) AptioColors.RoyalBlue else AptioColors.PureBlack
+                            )
+                        }
+                    }
+                }
+                AptioMiniField("adb> ", cmdText, Modifier.fillMaxWidth(), "aptio_adb_cmd_input") { cmdText = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    AptioDialogButton(if (adb.running) "[ Running... ]" else "[ Run ]", true, "aptio_adb_run_btn") {
+                        if (!adb.running && cmdText.isNotBlank()) {
+                            cb?.onRunCommand?.invoke(cmdText)
+                            cmdText = ""
+                        }
+                    }
+                    if (adb.running) {
+                        AptioDialogButton("[ Stop ]", false, "aptio_adb_stop_btn") { cb?.onStopCommand?.invoke() }
+                    }
+                    AptioDialogButton("[ Reset ]", false, "aptio_adb_reset_btn") { cb?.onReset?.invoke() }
+                }
             }
         }
         AptioSubmenu.GENERAL_HELP -> {
             AptioText(
                 text = """
-                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.4a
+                    APTIO SETUP UTILITY - ROOTING MAESTRO v1.4b
 
                     - Tap top tabs (Main, Advanced, Boot, Security, Save & Exit) or use < / > keys to switch screens.
                     - Use ^ / v to move the blue selection bar across rows. Live descriptions update on the right pane.
@@ -617,5 +716,35 @@ internal fun AptioSubmenuContent(
                 color = AptioColors.PureBlack
             )
         }
+    }
+}
+
+@Composable
+private fun AptioMiniField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    tag: String,
+    onValueChange: (String) -> Unit
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .border(1.dp, AptioColors.PureBlack)
+            .background(AptioColors.PureWhite)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AptioText(text = "$label:", size = 11.sp, color = AptioColors.DarkGrey)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            cursorBrush = SolidColor(AptioColors.RoyalBlue),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp)
+        )
     }
 }

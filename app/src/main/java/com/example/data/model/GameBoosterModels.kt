@@ -196,6 +196,11 @@ enum class GameBoosterTier(
         badgeLabel = "No-Root Mode - Basic Optimizations Only",
         shortLabel = "No-Root"
     ),
+    ADB(
+        id = "adb",
+        badgeLabel = "ADB Mode - Wireless Debugging Boost (uid=2000)",
+        shortLabel = "ADB"
+    ),
     SHIZUKU(
         id = "shizuku",
         badgeLabel = "Shizuku Mode - Shell Optimizations (No Root)",

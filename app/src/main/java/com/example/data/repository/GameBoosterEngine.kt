@@ -51,9 +51,14 @@ object GameBoosterEngine {
     const val SHIZUKU_HTTPS_URI = "https://play.google.com/store/apps/details?id=$SHIZUKU_PACKAGE"
     private const val SESSION_TIMEOUT_MS = 600_000 // 10 minutes while gaming
 
-    fun detectTier(isRooted: Boolean, shizukuReady: Boolean): GameBoosterTier = when {
+    fun detectTier(
+        isRooted: Boolean,
+        shizukuReady: Boolean,
+        adbReady: Boolean = false
+    ): GameBoosterTier = when {
         isRooted -> GameBoosterTier.ROOT
         shizukuReady -> GameBoosterTier.SHIZUKU
+        adbReady -> GameBoosterTier.ADB
         else -> GameBoosterTier.NO_ROOT
     }
 
@@ -546,16 +551,19 @@ object GameBoosterEngine {
         safeguardEnabled: Boolean = true,
         suspendableApps: List<String>? = null,
         execRoot: (String) -> ShellExecOut,
-        execShizuku: (String) -> ShellExecOut
+        execShizuku: (String) -> ShellExecOut,
+        adbReady: Boolean = false,
+        execAdb: (String) -> ShellExecOut = execShizuku
     ): BoostApplyResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val tier = detectTier(isRooted, shizukuReady)
+        val tier = detectTier(isRooted, shizukuReady, adbReady)
         val saved = mutableMapOf<String, String>()
         val applied = mutableSetOf<String>()
         val logs = mutableListOf<BoostLogEntry>()
         var seq = now
         val methods = effectiveMethods(config.profile, config.customMethods, isRooted)
-        val exec: (String) -> ShellExecOut = if (isRooted) execRoot else execShizuku
+        val execShell: (String) -> ShellExecOut = if (tier == GameBoosterTier.ADB) execAdb else execShizuku
+        val exec: (String) -> ShellExecOut = if (isRooted) execRoot else execShell
         val pkg = config.packageName
 
         fun logChange(cat: String, target: String, oldVal: String, newVal: String, action: String = "APPLIED") {
@@ -572,8 +580,8 @@ object GameBoosterEngine {
             )
         }
 
-        // --- Tier 1 (Public Android APIs) — runs cleanly in No-Root and complements Shizuku/Root ---
-        if (settings.dndEnabled && !isRooted && !shizukuReady) {
+        // --- Tier 1 (Public Android APIs) — runs cleanly in No-Root and complements ADB/Shizuku/Root ---
+        if (settings.dndEnabled && !isRooted && !shizukuReady && !adbReady) {
             val nm = runCatching { context.getSystemService(NotificationManager::class.java) }.getOrNull()
             if (nm != null && nm.isNotificationPolicyAccessGranted) {
                 runCatching {
@@ -926,10 +934,10 @@ object GameBoosterEngine {
             }
         }
 
-        // --- Tier 2 (Shizuku-exclusive non-root shell optimizations) ---
-        if (tier == GameBoosterTier.SHIZUKU) {
+        // --- Tier 2 (Shizuku / Local ADB non-root shell optimizations, uid=2000) ---
+        if (tier == GameBoosterTier.SHIZUKU || tier == GameBoosterTier.ADB) {
             if (isPackageValid(pkg)) {
-                val gmRes = execShizuku("cmd game mode performance ${shellSingleQuote(pkg)} 2>/dev/null")
+                val gmRes = execShell("cmd game mode performance ${shellSingleQuote(pkg)} 2>/dev/null")
                 if (gmRes.exitCode == 0) {
                     saved["sh_game_mode_pkg"] = pkg
                     applied += "sh_game_mode"
@@ -944,9 +952,9 @@ object GameBoosterEngine {
             )
             val animChanged = mutableListOf<String>()
             animKeys.forEach { key ->
-                val oldVal = execShizuku("settings get global $key 2>/dev/null").stdout.trim()
+                val oldVal = execShell("settings get global $key 2>/dev/null").stdout.trim()
                 saved["sh_anim_$key"] = oldVal
-                val putRes = execShizuku("settings put global $key 0.5 2>/dev/null")
+                val putRes = execShell("settings put global $key 0.5 2>/dev/null")
                 if (putRes.exitCode == 0) {
                     animChanged += key
                 }
@@ -970,7 +978,7 @@ object GameBoosterEngine {
                     .distinct()
                 val suspended = mutableListOf<String>()
                 toSuspend.forEach { p ->
-                    val res = execShizuku("pm suspend --user 0 ${shellSingleQuote(p)} 2>/dev/null")
+                    val res = execShell("pm suspend --user 0 ${shellSingleQuote(p)} 2>/dev/null")
                     if (res.exitCode == 0) suspended += p
                 }
                 if (suspended.isNotEmpty()) {
@@ -983,7 +991,7 @@ object GameBoosterEngine {
             }
 
             if (settings.aotCompileGame && isPackageValid(pkg)) {
-                val compileRes = execShizuku("cmd package compile -m speed ${shellSingleQuote(pkg)} 2>/dev/null")
+                val compileRes = execShell("cmd package compile -m speed ${shellSingleQuote(pkg)} 2>/dev/null")
                 if (compileRes.exitCode == 0) {
                     applied += "sh_aot_compile"
                     logChange("CPU", "AOT compile (-m speed)", "default", pkg)
@@ -992,7 +1000,7 @@ object GameBoosterEngine {
                 }
             }
 
-            val dnsHint = execShizuku("settings get global private_dns_mode 2>/dev/null").stdout.trim()
+            val dnsHint = execShell("settings get global private_dns_mode 2>/dev/null").stdout.trim()
             if (dnsHint.isNotBlank()) {
                 logChange("Network", "Private DNS (hint)", dnsHint, "Read-only (edit in System Settings)", action = "INFO")
             }
@@ -1011,6 +1019,8 @@ object GameBoosterEngine {
         val summary = when (tier) {
             GameBoosterTier.NO_ROOT ->
                 "No-Root session active for ${config.appLabel}: ${applied.size} basic optimization(s) applied."
+            GameBoosterTier.ADB ->
+                "ADB boost active for ${config.appLabel}: ${applied.size} uid=2000 optimization(s) applied."
             GameBoosterTier.SHIZUKU ->
                 "Shizuku boost active for ${config.appLabel}: ${applied.size} shell optimization(s) applied."
             GameBoosterTier.ROOT ->
@@ -1026,9 +1036,16 @@ object GameBoosterEngine {
         shizukuReady: Boolean,
         execRoot: (String) -> ShellExecOut,
         execShizuku: (String) -> ShellExecOut,
-        context: Context? = null
+        context: Context? = null,
+        adbReady: Boolean = false,
+        execAdb: (String) -> ShellExecOut = execShizuku
     ): List<BoostLogEntry> = withContext(Dispatchers.IO) {
-        val exec: (String) -> ShellExecOut = if (isRooted) execRoot else execShizuku
+        val exec: (String) -> ShellExecOut = when {
+            isRooted -> execRoot
+            shizukuReady -> execShizuku
+            adbReady || snapshot.tier == GameBoosterTier.ADB -> execAdb
+            else -> execShizuku
+        }
         val logs = mutableListOf<BoostLogEntry>()
         var seq = System.currentTimeMillis()
         val s = snapshot.savedValues
@@ -1305,6 +1322,7 @@ object GameBoosterEngine {
             val inferredTier = GameBoosterTier.fromId(obj.optString("tier"))
                 ?: when {
                     backend.equals("Shizuku", ignoreCase = true) -> GameBoosterTier.SHIZUKU
+                    backend.equals("ADB", ignoreCase = true) -> GameBoosterTier.ADB
                     backend.equals("No-Root", ignoreCase = true) -> GameBoosterTier.NO_ROOT
                     else -> GameBoosterTier.ROOT
                 }

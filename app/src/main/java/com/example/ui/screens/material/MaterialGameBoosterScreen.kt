@@ -183,6 +183,8 @@ fun MaterialGameBoosterScreen(
                                                 "ROOT MODE • ${state.rootAccess.providerName.ifBlank { "SU" }} (uid=0)"
                                             com.example.data.model.GameBoosterTier.SHIZUKU ->
                                                 "SHIZUKU MODE • Shell (no root)"
+                                            com.example.data.model.GameBoosterTier.ADB ->
+                                                "ADB MODE • Local Wireless Debugging (uid=2000)"
                                             com.example.data.model.GameBoosterTier.NO_ROOT ->
                                                 "NO-ROOT MODE • Public Android APIs"
                                         },
@@ -190,6 +192,7 @@ fun MaterialGameBoosterScreen(
                                         color = when (tier) {
                                             com.example.data.model.GameBoosterTier.ROOT -> Color(0xFF10B981)
                                             com.example.data.model.GameBoosterTier.SHIZUKU -> Color(0xFF3B82F6)
+                                            com.example.data.model.GameBoosterTier.ADB -> Color(0xFF06B6D4)
                                             com.example.data.model.GameBoosterTier.NO_ROOT -> Color(0xFFF59E0B)
                                         }
                                     )

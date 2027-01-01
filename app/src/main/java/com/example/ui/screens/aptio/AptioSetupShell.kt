@@ -178,6 +178,10 @@ fun AptioSetupShell(
                 viewModel.refreshRemoteEnvironment()
                 activeSubmenu = AptioSubmenu.REMOTE_CONTROL
             }
+            AptioRowAction.OPEN_ADB_TERMINAL -> {
+                viewModel.refreshAdbTerminalEnv()
+                activeSubmenu = AptioSubmenu.ADB_TERMINAL
+            }
             AptioRowAction.TOGGLE_ROOT_SAFEGUARD -> {
                 if (state.gameBooster.rootModeSafeguardEnabled) {
                     dialogFocusYes = false
@@ -365,6 +369,25 @@ fun AptioSetupShell(
                 onDisconnectDevice = viewModel::disconnectRemoteDevice,
                 onRevokeDevice = viewModel::revokeRemoteDevice
             ),
+            adbCallbacks = com.example.ui.screens.material.AdbTerminalCallbacks(
+                onRefreshEnv = viewModel::refreshAdbTerminalEnv,
+                onUpdateHost = viewModel::updateAdbPairHost,
+                onUpdatePairPort = viewModel::updateAdbPairPort,
+                onUpdatePairCode = viewModel::updateAdbPairCode,
+                onUpdateConnectPort = viewModel::updateAdbConnectPort,
+                onPairAndConnect = viewModel::pairAndConnectAdbLoopback,
+                onRunCommand = viewModel::runAdbTerminalCommand,
+                onStopCommand = viewModel::stopAdbTerminalCommand,
+                onDisconnect = viewModel::disconnectAdbTerminal,
+                onKillServer = viewModel::killAdbServer,
+                onClear = viewModel::clearAdbTerminal,
+                onReset = viewModel::resetAdbTerminal,
+                onCopyText = viewModel::copyCommand
+            ),
+            onOpenAdbTerminal = {
+                viewModel.refreshAdbTerminalEnv()
+                activeSubmenu = AptioSubmenu.ADB_TERMINAL
+            },
             onSubmenuBack = { activeSubmenu = null }
         )
 
@@ -425,6 +448,8 @@ private data class AptioShellCallbacks(
     val onSetMakeEasier: (Boolean) -> Unit,
     val labV14Callbacks: com.example.ui.screens.material.SecretLabV14Callbacks,
     val remoteCallbacks: com.example.ui.screens.material.RemoteControlCallbacks,
+    val adbCallbacks: com.example.ui.screens.material.AdbTerminalCallbacks,
+    val onOpenAdbTerminal: () -> Unit,
     val onSubmenuBack: () -> Unit
 )
 
@@ -473,6 +498,8 @@ private fun AptioSplitBody(
                         onSetMakeEasier = callbacks.onSetMakeEasier,
                         labV14Callbacks = callbacks.labV14Callbacks,
                         remoteCallbacks = callbacks.remoteCallbacks,
+                        adbCallbacks = callbacks.adbCallbacks,
+                        onOpenAdbTerminal = callbacks.onOpenAdbTerminal,
                         onBack = callbacks.onSubmenuBack
                     )
                 } else {

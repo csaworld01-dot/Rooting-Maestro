@@ -77,11 +77,18 @@ fun BiosGameBoosterScreen(
                             "ENGINE: ${state.rootAccess.providerName.ifBlank { "SU" }} (UID=0) • ALL METHODS"
                         com.example.data.model.GameBoosterTier.SHIZUKU ->
                             "ENGINE: SHIZUKU • GAME MODE / SUSPEND / SCALES"
+                        com.example.data.model.GameBoosterTier.ADB ->
+                            "ENGINE: LOCAL ADB (UID=2000) • GAME MODE / SUSPEND / SCALES"
                         com.example.data.model.GameBoosterTier.NO_ROOT ->
                             GameBoosterEngine.NO_ROOT_BADGE.uppercase()
                     },
                     style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold),
-                    color = if (isRooted) AwardBiosColors.VgaGreen else AwardBiosColors.VgaYellow
+                    color = when (tier) {
+                        com.example.data.model.GameBoosterTier.ROOT -> AwardBiosColors.VgaGreen
+                        com.example.data.model.GameBoosterTier.SHIZUKU,
+                        com.example.data.model.GameBoosterTier.ADB -> AwardBiosColors.VgaCyan
+                        com.example.data.model.GameBoosterTier.NO_ROOT -> AwardBiosColors.VgaYellow
+                    }
                 )
                 if (tier == com.example.data.model.GameBoosterTier.ROOT) {
                     if (!gb.rootModeSafeguardEnabled) {

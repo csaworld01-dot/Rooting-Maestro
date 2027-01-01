@@ -39,7 +39,8 @@ import com.example.ui.theme.BiosTextStyles
 fun BiosRemoteControlScreen(
     remote: RemoteControlUiState,
     callbacks: RemoteControlCallbacks,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenAdbTerminal: (() -> Unit)? = null
 ) {
     var peerHost by remember { mutableStateOf("") }
     var peerPort by remember { mutableStateOf("47821") }
@@ -89,12 +90,18 @@ fun BiosRemoteControlScreen(
                 )
 
                 BiosDoubleDivider()
-                Text("WIRELESS ADB:", style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold), color = AwardBiosColors.VgaWhite)
+                Text("SECURE REMOTE HOST (OPT-IN):", style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold), color = AwardBiosColors.VgaYellow)
+                Text("Encrypted peer-to-peer listener (separate from local ADB client).", style = BiosTextStyles.BodyCompact, color = AwardBiosColors.VgaLightGray)
+                BiosDoubleDivider()
+                Text("WIRELESS ADB (LOCAL CLIENT):", style = BiosTextStyles.BodyCompact.copy(fontWeight = FontWeight.Bold), color = AwardBiosColors.VgaWhite)
                 BiosInputRow("IP  ", adbHost) { adbHost = it }
                 BiosInputRow("PORT", adbPort) { adbPort = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     BiosRemoteBtn("PROBE", "bios_remote_probe", callbacks.onRefreshEnv, Modifier.weight(1f))
                     BiosRemoteBtn("CONNECT ADB", "bios_remote_adb_conn", { callbacks.onConnectWirelessAdb(adbHost, adbPort.toIntOrNull() ?: 5555) }, Modifier.weight(1f))
+                }
+                if (onOpenAdbTerminal != null) {
+                    BiosRemoteBtn("OPEN ADB TERMINAL [NO ROOT]", "bios_remote_open_adb_terminal", onOpenAdbTerminal)
                 }
             }
         }

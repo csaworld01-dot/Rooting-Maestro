@@ -36,7 +36,8 @@ data class AdbProbeResult(
  */
 class AdbConnectionManager(
     private val adbPathOverride: String? = null,
-    private val commandRunner: (List<String>, Long) -> AdbCommandOutput = ::defaultProcessRunner
+    private val commandRunner: (List<String>, Long) -> AdbCommandOutput = ::defaultProcessRunner,
+    private val standaloneEngine: StandaloneAdbClientEngine = StandaloneAdbClientEngine()
 ) {
     private val hostRegex = Regex("""^[A-Za-z0-9.\-:\[\]]{1,128}$""")
     private val serialRegex = Regex("""^[A-Za-z0-9._\-:\[\]]{1,128}$""")
@@ -61,8 +62,10 @@ class AdbConnectionManager(
         return if (serialRegex.matches(s)) s else null
     }
 
-    fun findAdbBinary(): String? {
+    fun findAdbBinary(context: Context? = null): String? {
         adbPathOverride?.let { return it.takeIf { p -> p.isNotBlank() } }
+        val resolved = standaloneEngine.resolveBinary(context)
+        if (resolved.isAvailable) return resolved.path
         val candidates = listOf(
             "/system/bin/adb",
             "/system/xbin/adb",
@@ -88,12 +91,13 @@ class AdbConnectionManager(
             }
         }.getOrDefault(emptyList())
 
-        val adb = findAdbBinary()
+        val binInfo = standaloneEngine.resolveBinary(context)
+        val adb = adbPathOverride?.takeIf { it.isNotBlank() } ?: binInfo.path
         if (adb == null) {
             val msg = if (usbNames.isNotEmpty()) {
-                "Detected ${usbNames.size} USB device(s), but no local 'adb' binary is installed on this Android build. Use Secure Remote mode or pair from a host/Termux with adb."
+                "Detected ${usbNames.size} USB device(s), but libadb.so / adb is missing. Bundle Android Bionic libadb.so in jniLibs or use Secure Remote (AES-GCM)."
             } else {
-                "No local 'adb' binary found. Install Android Platform-Tools on a paired host/Termux for USB/Wireless ADB, or use built-in Secure Remote (AES-GCM)."
+                "No bundled libadb.so or local adb found. Drop compiled libadb.so into jniLibs for standalone 127.0.0.1 pairing, or use Secure Remote (AES-GCM)."
             }
             return@withContext AdbProbeResult(
                 adbAvailable = false,
@@ -104,14 +108,18 @@ class AdbConnectionManager(
             )
         }
 
-        val listOut = commandRunner(listOf(adb, "devices", "-l"), 8L)
+        val listOut = if (adbPathOverride == null) {
+            standaloneEngine.runAdbBlocking(context, listOf("devices", "-l"), 8L)
+        } else {
+            commandRunner(listOf(adb, "devices", "-l"), 8L)
+        }
         val serials = parseAdbDeviceSerials(listOut.stdout)
         AdbProbeResult(
             adbAvailable = true,
             adbBinaryPath = adb,
             usbDevices = usbNames,
             connectedSerials = serials,
-            message = "ADB ready ($adb). ${serials.size} authorized device(s), ${usbNames.size} USB device(s)."
+            message = "ADB ready (${binInfo.source.shortBadge}: $adb). ${serials.size} authorized device(s), ${usbNames.size} USB device(s)."
         )
     }
 

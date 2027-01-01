@@ -115,6 +115,7 @@ fun MaterialDashboardScreen(
     onResetTerminal: () -> Unit = {},
     onOpenTechnicianSection: (TechnicianSection) -> Unit = {},
     onOpenGameBooster: () -> Unit = {},
+    adbTerminalCallbacks: AdbTerminalCallbacks? = null,
     modifier: Modifier = Modifier
 ) {
     var shellInput by rememberSaveable { mutableStateOf("") }
@@ -176,7 +177,7 @@ fun MaterialDashboardScreen(
                             border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = "SYSTEMLESS EDITION · v1.4a",
+                                text = "SYSTEMLESS EDITION · v1.4b",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold
                                 ),
@@ -274,47 +275,58 @@ fun MaterialDashboardScreen(
                     }
                 }
                 if (isSideBySideConsole) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        ShellRunnerCard(
-                            input = shellInput,
-                            onInputChange = { shellInput = it },
-                            isRooted = isRooted,
-                            shizukuReady = state.shizukuState.isReady,
-                            shizukuUid = state.shizukuState.serverUid,
-                            shellBackend = state.shellBackend,
-                            runAsRoot = state.shellRunAsRoot,
-                            running = state.shellRunning,
-                            onSelectBackend = onSelectShellBackend,
-                            onToggleAsRoot = onToggleShellAsRoot,
-                            onRun = { cmd ->
-                                onRunShellCommand(cmd)
-                                shellInput = cmd
-                            },
-                            onClearHistory = onClearShellHistory,
-                            hasHistory = state.shellHistory.isNotEmpty(),
-                            tagPrefix = "home_",
-                            modifier = Modifier.weight(1f)
-                        )
-                        TerminalCard(
-                            terminalState = state.terminalState,
-                            isRooted = isRooted,
-                            shizukuReady = state.shizukuState.isReady,
-                            shellBackend = state.shellBackend,
-                            onSelectBackend = onSelectShellBackend,
-                            onRunCommand = onRunTerminalCommand,
-                            onStopCommand = onStopTerminalCommand,
-                            onClear = onClearTerminal,
-                            onReset = onResetTerminal,
-                            onCopyText = onCopyText,
-                            outputHeight = if (isShortLandscape) 200.dp else 260.dp,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            ShellRunnerCard(
+                                input = shellInput,
+                                onInputChange = { shellInput = it },
+                                isRooted = isRooted,
+                                shizukuReady = state.shizukuState.isReady,
+                                shizukuUid = state.shizukuState.serverUid,
+                                shellBackend = state.shellBackend,
+                                runAsRoot = state.shellRunAsRoot,
+                                running = state.shellRunning,
+                                onSelectBackend = onSelectShellBackend,
+                                onToggleAsRoot = onToggleShellAsRoot,
+                                onRun = { cmd ->
+                                    onRunShellCommand(cmd)
+                                    shellInput = cmd
+                                },
+                                onClearHistory = onClearShellHistory,
+                                hasHistory = state.shellHistory.isNotEmpty(),
+                                tagPrefix = "home_",
+                                modifier = Modifier.weight(1f)
+                            )
+                            TerminalCard(
+                                terminalState = state.terminalState,
+                                isRooted = isRooted,
+                                shizukuReady = state.shizukuState.isReady,
+                                shellBackend = state.shellBackend,
+                                onSelectBackend = onSelectShellBackend,
+                                onRunCommand = onRunTerminalCommand,
+                                onStopCommand = onStopTerminalCommand,
+                                onClear = onClearTerminal,
+                                onReset = onResetTerminal,
+                                onCopyText = onCopyText,
+                                outputHeight = if (isShortLandscape) 200.dp else 260.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (adbTerminalCallbacks != null) {
+                            MaterialAdbTerminalCard(
+                                adbState = state.adbTerminal,
+                                callbacks = adbTerminalCallbacks,
+                                outputHeight = if (isShortLandscape) 180.dp else 220.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 } else {
+                    val tabCount = if (adbTerminalCallbacks != null) 3 else 2
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -323,7 +335,7 @@ fun MaterialDashboardScreen(
                         SegmentedButton(
                             selected = homeConsoleTab == 0,
                             onClick = { homeConsoleTab = 0 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = tabCount),
                             modifier = Modifier.testTag("home_console_tab_shell")
                         ) {
                             Text("Shell", maxLines = 1)
@@ -331,47 +343,68 @@ fun MaterialDashboardScreen(
                         SegmentedButton(
                             selected = homeConsoleTab == 1,
                             onClick = { homeConsoleTab = 1 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = tabCount),
                             modifier = Modifier.testTag("home_console_tab_terminal")
                         ) {
                             Text("Terminal", maxLines = 1)
                         }
+                        if (adbTerminalCallbacks != null) {
+                            SegmentedButton(
+                                selected = homeConsoleTab == 2,
+                                onClick = { homeConsoleTab = 2 },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = tabCount),
+                                modifier = Modifier.testTag("home_console_tab_adb")
+                            ) {
+                                Text("ADB", maxLines = 1)
+                            }
+                        }
                     }
-                    if (homeConsoleTab == 0) {
-                        ShellRunnerCard(
-                            input = shellInput,
-                            onInputChange = { shellInput = it },
-                            isRooted = isRooted,
-                            shizukuReady = state.shizukuState.isReady,
-                            shizukuUid = state.shizukuState.serverUid,
-                            shellBackend = state.shellBackend,
-                            runAsRoot = state.shellRunAsRoot,
-                            running = state.shellRunning,
-                            onSelectBackend = onSelectShellBackend,
-                            onToggleAsRoot = onToggleShellAsRoot,
-                            onRun = { cmd ->
-                                onRunShellCommand(cmd)
-                                shellInput = cmd
-                            },
-                            onClearHistory = onClearShellHistory,
-                            hasHistory = state.shellHistory.isNotEmpty(),
-                            tagPrefix = "home_"
-                        )
-                    } else {
-                        TerminalCard(
-                            terminalState = state.terminalState,
-                            isRooted = isRooted,
-                            shizukuReady = state.shizukuState.isReady,
-                            shellBackend = state.shellBackend,
-                            onSelectBackend = onSelectShellBackend,
-                            onRunCommand = onRunTerminalCommand,
-                            onStopCommand = onStopTerminalCommand,
-                            onClear = onClearTerminal,
-                            onReset = onResetTerminal,
-                            onCopyText = onCopyText,
-                            outputHeight = if (isShortLandscape) 200.dp else 260.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    when {
+                        homeConsoleTab == 0 -> {
+                            ShellRunnerCard(
+                                input = shellInput,
+                                onInputChange = { shellInput = it },
+                                isRooted = isRooted,
+                                shizukuReady = state.shizukuState.isReady,
+                                shizukuUid = state.shizukuState.serverUid,
+                                shellBackend = state.shellBackend,
+                                runAsRoot = state.shellRunAsRoot,
+                                running = state.shellRunning,
+                                onSelectBackend = onSelectShellBackend,
+                                onToggleAsRoot = onToggleShellAsRoot,
+                                onRun = { cmd ->
+                                    onRunShellCommand(cmd)
+                                    shellInput = cmd
+                                },
+                                onClearHistory = onClearShellHistory,
+                                hasHistory = state.shellHistory.isNotEmpty(),
+                                tagPrefix = "home_"
+                            )
+                        }
+                        homeConsoleTab == 2 && adbTerminalCallbacks != null -> {
+                            MaterialAdbTerminalCard(
+                                adbState = state.adbTerminal,
+                                callbacks = adbTerminalCallbacks,
+                                outputHeight = if (isShortLandscape) 190.dp else 240.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        else -> {
+                            TerminalCard(
+                                terminalState = state.terminalState,
+                                isRooted = isRooted,
+                                shizukuReady = state.shizukuState.isReady,
+                                shellBackend = state.shellBackend,
+                                onSelectBackend = onSelectShellBackend,
+                                onRunCommand = onRunTerminalCommand,
+                                onStopCommand = onStopTerminalCommand,
+                                onClear = onClearTerminal,
+                                onReset = onResetTerminal,
+                                onCopyText = onCopyText,
+                                outputHeight = if (isShortLandscape) 200.dp else 260.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }

@@ -97,6 +97,21 @@ fun MaterialMaestroApp(
     onPickBackupToVerify: () -> Unit = {},
     onPickModuleToInspect: () -> Unit = {}
 ) {
+    val adbTerminalCallbacks = AdbTerminalCallbacks(
+        onRefreshEnv = viewModel::refreshAdbTerminalEnv,
+        onUpdateHost = viewModel::updateAdbPairHost,
+        onUpdatePairPort = viewModel::updateAdbPairPort,
+        onUpdatePairCode = viewModel::updateAdbPairCode,
+        onUpdateConnectPort = viewModel::updateAdbConnectPort,
+        onPairAndConnect = viewModel::pairAndConnectAdbLoopback,
+        onRunCommand = viewModel::runAdbTerminalCommand,
+        onStopCommand = viewModel::stopAdbTerminalCommand,
+        onDisconnect = viewModel::disconnectAdbTerminal,
+        onKillServer = viewModel::killAdbServer,
+        onClear = viewModel::clearAdbTerminal,
+        onReset = viewModel::resetAdbTerminal,
+        onCopyText = viewModel::copyCommand
+    )
     // Allow hardware Back to pop out of Technician / Life Saver sub-screens, then return to Home tab
     BackHandler(
         enabled = state.gameBoosterOpen || state.activeTechnicianSection != null || state.activeMaterialTab != MaterialTab.HOME
@@ -393,7 +408,8 @@ fun MaterialMaestroApp(
                                     onClearTerminal = viewModel::clearTerminal,
                                     onResetTerminal = viewModel::resetTerminalSession,
                                     onOpenTechnicianSection = viewModel::selectTechnicianSection,
-                                    onOpenGameBooster = viewModel::openGameBooster
+                                    onOpenGameBooster = viewModel::openGameBooster,
+                                    adbTerminalCallbacks = adbTerminalCallbacks
                                 )
                                 TechnicianSection.TECHNICIAN_REPORT -> MaterialTechnicianReportScreen(
                                     state = state,
@@ -567,7 +583,9 @@ fun MaterialMaestroApp(
                                     onDismissPendingOp = viewModel::dismissPendingRemoteOp,
                                     onDisconnectDevice = viewModel::disconnectRemoteDevice,
                                     onRevokeDevice = viewModel::revokeRemoteDevice
-                                )
+                                ),
+                                adbTerminalState = state.adbTerminal,
+                                adbTerminalCallbacks = adbTerminalCallbacks
                             )
                             MaterialTab.HELP -> MaterialHelpScreen(
                                 state = state,

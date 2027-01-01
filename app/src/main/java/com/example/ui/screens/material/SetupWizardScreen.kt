@@ -197,7 +197,7 @@ private fun WindowsXpWelcomeSplash(onContinue: () -> Unit) {
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Rooting Maestro 1.4a",
+                    text = "Rooting Maestro 1.4b",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontFamily = FontFamily.SansSerif,
                         letterSpacing = 0.8.sp
@@ -399,7 +399,7 @@ private fun WizardWelcomeStep() {
             modifier = Modifier.testTag("wizard_step_welcome_title")
         )
         Text(
-            text = "Version 1.4a. This quick first-run setup only appears once and helps tune your workspace.",
+            text = "Version 1.4b. This quick first-run setup only appears once and helps tune your workspace.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

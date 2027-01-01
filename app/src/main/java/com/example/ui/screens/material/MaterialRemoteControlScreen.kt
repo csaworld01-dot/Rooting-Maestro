@@ -86,9 +86,12 @@ data class RemoteControlCallbacks(
 fun MaterialRemoteControlScreen(
     remote: RemoteControlUiState,
     callbacks: RemoteControlCallbacks,
+    adbTerminalState: com.example.data.model.AdbTerminalUiState? = null,
+    adbTerminalCallbacks: AdbTerminalCallbacks? = null,
     modifier: Modifier = Modifier
 ) {
     var section by remember { mutableIntStateOf(0) } // 0 = Connect & Devices, 1 = Audit Log
+    var showInlineAdbTerminal by remember { mutableStateOf(false) }
     var adbHost by remember { mutableStateOf("") }
     var adbPairPort by remember { mutableStateOf("") }
     var adbCode by remember { mutableStateOf("") }
@@ -248,6 +251,51 @@ fun MaterialRemoteControlScreen(
                                 Icon(Icons.Filled.Link, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Pair & Connect Securely")
+                            }
+                        }
+                    }
+                }
+
+                // Option A: Local Standalone ADB Client & Dedicated ADB Terminal (127.0.0.1)
+                if (adbTerminalState != null && adbTerminalCallbacks != null) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f))
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Local ADB Client & Terminal (libadb.so)",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Text(
+                                            text = "Separate from Secure Remote Host • ${adbTerminalState.statusBadgeText}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showInlineAdbTerminal = !showInlineAdbTerminal },
+                                        modifier = Modifier.testTag("remote_toggle_adb_terminal")
+                                    ) {
+                                        Text(if (showInlineAdbTerminal) "Hide" else "Open Terminal")
+                                    }
+                                }
+                                if (showInlineAdbTerminal) {
+                                    MaterialAdbTerminalCard(
+                                        adbState = adbTerminalState,
+                                        callbacks = adbTerminalCallbacks,
+                                        outputHeight = 220.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
                         }
                     }

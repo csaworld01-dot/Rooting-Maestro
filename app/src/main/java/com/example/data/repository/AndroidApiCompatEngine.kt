@@ -112,6 +112,9 @@ object AndroidApiCompatEngine {
     fun useScopedStorageApi29(effectiveApi: Int = currentEffectiveApi()): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && effectiveApi >= Build.VERSION_CODES.Q
 
+    fun useWirelessDebuggingPairApi30(effectiveApi: Int = currentEffectiveApi()): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && effectiveApi >= Build.VERSION_CODES.R
+
     fun inspectProfile(
         deviceSdk: Int = Build.VERSION.SDK_INT,
         deviceRelease: String = Build.VERSION.RELEASE ?: "unknown",
@@ -184,6 +187,13 @@ object AndroidApiCompatEngine {
                 minApi = 30,
                 activeBehavior = "All-files / SAF / root dd vault fallback",
                 fallbackBehavior = "Direct /sdcard backup access"
+            ),
+            row(
+                id = "wireless_adb_pair",
+                name = "Wireless ADB Pairing (adb pair)",
+                minApi = 30,
+                activeBehavior = "API 30+ 6-digit pairing + connect via libadb.so",
+                fallbackBehavior = "API 25-29 standard TCP/IP adb connect"
             ),
             row(
                 id = "dynamic_color",

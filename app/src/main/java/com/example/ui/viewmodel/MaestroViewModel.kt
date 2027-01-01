@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.AdbTerminalUiState
 import com.example.data.model.BackupBundle
 import com.example.data.model.BackupChecklistPayload
 import com.example.data.model.BackupFileManagerPayload
@@ -217,7 +218,9 @@ data class MaestroUiState(
     val backupState: BackupUiState = BackupUiState(),
     // v1.4a: 10 Secret Lab diagnostic features & Remote Control state
     val secretLab: SecretLabState = SecretLabState(),
-    val remoteControl: RemoteControlUiState = RemoteControlUiState()
+    val remoteControl: RemoteControlUiState = RemoteControlUiState(),
+    // v1.4b: Dedicated standalone ADB-only Terminal state
+    val adbTerminal: AdbTerminalUiState = AdbTerminalUiState()
 ) {
     val completedCount: Int get() = completedStepIds.size
     val totalStepsCount: Int get() = steps.size
@@ -268,6 +271,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     private val shizukuShellManager = ShizukuShellManager(application.applicationContext)
     private val secretLabManager = SecretLabManager(application.applicationContext, viewModelScope)
     private val remoteDeviceManager = RemoteDeviceManager(application.applicationContext, viewModelScope)
+    private val adbTerminalManager = com.example.data.repository.AdbTerminalManager(application.applicationContext, viewModelScope)
 
     private val initialReport = deviceInfoProvider.inspectDevice()
     private val initialMatch = ExactFileMatcher.match(initialReport, RootEngine.MAGISK)
@@ -307,6 +311,21 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             remoteDeviceManager.state.collect { remote ->
                 _uiState.update { it.copy(remoteControl = remote) }
+            }
+        }
+        viewModelScope.launch {
+            adbTerminalManager.state.collect { adb ->
+                _uiState.update { s ->
+                    val tier = GameBoosterEngine.detectTier(
+                        isRooted = s.rootAccess.status == RootStatusLevel.GRANTED,
+                        shizukuReady = s.shizukuState.isReady,
+                        adbReady = adb.isConnected
+                    )
+                    s.copy(
+                        adbTerminal = adb,
+                        gameBooster = s.gameBooster.copy(tier = tier)
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -362,7 +381,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                             ),
                             tier = GameBoosterEngine.detectTier(
                                 isRooted = state.rootAccess.status == RootStatusLevel.GRANTED,
-                                shizukuReady = state.shizukuState.isReady
+                                shizukuReady = state.shizukuState.isReady,
+                                adbReady = state.adbTerminal.isConnected
                             ),
                             rootModeSafeguardEnabled = stored.gbRootModeSafeguardEnabled,
                             makeSafeguardEasier = stored.gbMakeSafeguardEasier
@@ -1759,6 +1779,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         shizukuShellManager.unregisterListeners()
         secretLabManager.cancelAll()
         remoteDeviceManager.cancelAll()
+        adbTerminalManager.cancelAll()
     }
 
     fun runShellCommand(command: String) {
@@ -2324,7 +2345,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             val state = _uiState.value
             val tier = GameBoosterEngine.detectTier(
                 isRooted = state.rootAccess.status == RootStatusLevel.GRANTED,
-                shizukuReady = state.shizukuState.isReady
+                shizukuReady = state.shizukuState.isReady,
+                adbReady = state.adbTerminal.isConnected
             )
             val perms = GameBoosterEngine.checkPermissions(ctx)
             val shizukuInstalled = GameBoosterEngine.isShizukuInstalled(ctx)
@@ -2523,7 +2545,8 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val isRooted = state.rootAccess.status == RootStatusLevel.GRANTED
         val shizukuReady = state.shizukuState.isReady
-        val tier = GameBoosterEngine.detectTier(isRooted, shizukuReady)
+        val adbReady = state.adbTerminal.isConnected
+        val tier = GameBoosterEngine.detectTier(isRooted, shizukuReady, adbReady)
         val suPath = state.rootAccess.suPathFound ?: "su"
         val config = state.gameBooster.profiles[app.packageName]
             ?: GameProfileConfig(app.packageName, app.appLabel, GameBoostProfile.BALANCED)
@@ -2532,6 +2555,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val backendLabel = when (tier) {
             com.example.data.model.GameBoosterTier.ROOT -> state.rootAccess.providerName.ifBlank { "SU" }
             com.example.data.model.GameBoosterTier.SHIZUKU -> "Shizuku"
+            com.example.data.model.GameBoosterTier.ADB -> "ADB"
             com.example.data.model.GameBoosterTier.NO_ROOT -> "No-Root"
         }
 
@@ -2539,6 +2563,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             val ctx = getApplication<Application>()
             val statusStart = when (tier) {
                 com.example.data.model.GameBoosterTier.NO_ROOT -> "Applying No-Root session optimizations for ${app.appLabel}..."
+                com.example.data.model.GameBoosterTier.ADB -> "Applying local ADB boost (uid=2000) for ${app.appLabel}..."
                 com.example.data.model.GameBoosterTier.SHIZUKU -> "Applying Shizuku boost for ${app.appLabel}..."
                 com.example.data.model.GameBoosterTier.ROOT -> "Applying ${config.profile.title} boost for ${app.appLabel}..."
             }
@@ -2556,7 +2581,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                     shizukuReady = shizukuReady,
                     execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
                     execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) },
-                    context = ctx
+                    context = ctx,
+                    adbReady = adbReady,
+                    execAdb = { cmd -> adbTerminalManager.runShellSyncForGameBooster(cmd, 15L) }
                 )
                 appendBoostLogs(restoreLogs)
             }
@@ -2570,11 +2597,13 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 settings = settings,
                 safeguardEnabled = state.gameBooster.rootModeSafeguardEnabled,
                 execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
-                execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) }
+                execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) },
+                adbReady = adbReady,
+                execAdb = { cmd -> adbTerminalManager.runShellSyncForGameBooster(cmd, 15L) }
             )
 
-            // Hold low-latency Wi-Fi lock during Shizuku gaming sessions
-            if (tier == com.example.data.model.GameBoosterTier.SHIZUKU) {
+            // Hold low-latency Wi-Fi lock during Shizuku / ADB gaming sessions
+            if (tier == com.example.data.model.GameBoosterTier.SHIZUKU || tier == com.example.data.model.GameBoosterTier.ADB) {
                 com.example.data.repository.GameHudOverlayController.acquireWifiLock(ctx)
             }
 
@@ -2795,6 +2824,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val snap = _uiState.value.gameBooster.activeSnapshot ?: return
         val isRooted = _uiState.value.rootAccess.status == RootStatusLevel.GRANTED
         val shizukuReady = _uiState.value.shizukuState.isReady
+        val adbReady = _uiState.value.adbTerminal.isConnected
         val suPath = _uiState.value.rootAccess.suPathFound ?: "su"
         val ctx = getApplication<Application>()
         com.example.data.repository.GameHudOverlayController.stop(ctx)
@@ -2807,7 +2837,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 shizukuReady = shizukuReady,
                 execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
                 execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) },
-                context = ctx
+                context = ctx,
+                adbReady = adbReady,
+                execAdb = { cmd -> adbTerminalManager.runShellSyncForGameBooster(cmd, 15L) }
             )
             appendBoostLogs(logs)
             preferences.setGameBoosterActiveSnapshotJson("")
@@ -2834,6 +2866,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
             com.example.data.repository.GameHudOverlayController.stop(ctx)
             val isRooted = _uiState.value.rootAccess.status == RootStatusLevel.GRANTED
             val shizukuReady = _uiState.value.shizukuState.isReady
+            val adbReady = _uiState.value.adbTerminal.isConnected
             val suPath = _uiState.value.rootAccess.suPathFound ?: "su"
             val logs = GameBoosterEngine.restoreBoost(
                 snapshot = snapshot,
@@ -2842,7 +2875,9 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
                 shizukuReady = shizukuReady,
                 execRoot = { cmd -> runSuScriptCompat(suPath, cmd, 15L) },
                 execShizuku = { cmd -> ShizukuShellManager.runShizukuCommandSync(cmd, 15L) },
-                context = ctx
+                context = ctx,
+                adbReady = adbReady,
+                execAdb = { cmd -> adbTerminalManager.runShellSyncForGameBooster(cmd, 15L) }
             )
             appendBoostLogs(logs)
             preferences.setGameBoosterActiveSnapshotJson("")
@@ -3213,7 +3248,7 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
         val bundle = BackupBundle(
             manifest = BackupManifest(
                 formatVersion = SurviveUninstallBackupEngine.BACKUP_FORMAT_VERSION,
-                appVersion = "1.4a",
+                appVersion = "1.4b",
                 scope = scope,
                 createdAtMs = System.currentTimeMillis(),
                 isAutoBackup = isAutoBackup
@@ -3270,4 +3305,18 @@ class MaestroViewModel(application: Application) : AndroidViewModel(application)
     fun dismissPendingRemoteOp() = remoteDeviceManager.dismissPendingSensitiveOp()
     fun disconnectRemoteDevice(deviceId: String) = remoteDeviceManager.disconnectDevice(deviceId)
     fun revokeRemoteDevice(deviceId: String) = remoteDeviceManager.revokeDevice(deviceId)
+
+    // --- v1.4b: Dedicated Standalone ADB-Only Terminal (libadb.so) ---
+    fun refreshAdbTerminalEnv() = adbTerminalManager.refreshEnvironment(silent = false)
+    fun updateAdbPairHost(value: String) = adbTerminalManager.updatePairHost(value)
+    fun updateAdbPairPort(value: String) = adbTerminalManager.updatePairPort(value)
+    fun updateAdbPairCode(value: String) = adbTerminalManager.updatePairCode(value)
+    fun updateAdbConnectPort(value: String) = adbTerminalManager.updateConnectPort(value)
+    fun pairAndConnectAdbLoopback() = adbTerminalManager.pairAndConnect()
+    fun runAdbTerminalCommand(rawCommand: String) = adbTerminalManager.runCommand(rawCommand)
+    fun stopAdbTerminalCommand() = adbTerminalManager.stopCommand()
+    fun disconnectAdbTerminal() = adbTerminalManager.disconnect()
+    fun killAdbServer() = adbTerminalManager.killServer()
+    fun clearAdbTerminal() = adbTerminalManager.clearTerminal()
+    fun resetAdbTerminal() = adbTerminalManager.resetTerminal()
 }

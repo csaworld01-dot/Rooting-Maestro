@@ -38,6 +38,7 @@ enum class AptioSubmenu(val title: String) {
     SAFEGUARD_SETTINGS("Settings > Safeguard"),
     SECRET_LAB_V14("Secret Lab Diagnostics (10)"),
     REMOTE_CONTROL("Remote Control (ADB/TLS)"),
+    ADB_TERMINAL("ADB Terminal (libadb.so)"),
     GENERAL_HELP("Aptio General Help (F1)")
 }
 
@@ -76,6 +77,7 @@ enum class AptioRowAction {
     OPEN_SAFEGUARD_SETTINGS,
     OPEN_SECRET_LAB_V14,
     OPEN_REMOTE_CONTROL,
+    OPEN_ADB_TERMINAL,
     TOGGLE_ROOT_SAFEGUARD,
     TOGGLE_MAKE_EASIER,
     OPEN_BOOT_IMAGE_PICKER,
@@ -121,7 +123,7 @@ object AptioMenuBuilder {
         val r = state.rootAccess
         return when (tab) {
             AptioTab.MAIN -> listOf(
-                AptioHeaderPair("BIOS Version", "1.4a"),
+                AptioHeaderPair("BIOS Version", "1.4b"),
                 AptioHeaderPair("Build Patch", d?.securityPatch?.ifBlank { "Unavailable" } ?: "Unavailable"),
                 AptioHeaderPair("Processor", d?.let { "${it.hardware.ifBlank { it.model }} (${it.primaryAbi})" } ?: "Unavailable"),
                 AptioHeaderPair("Total Memory", d?.let { "${it.totalRamMb} MB" } ?: "Unavailable"),
@@ -295,6 +297,21 @@ object AptioMenuBuilder {
                 isSubmenu = true,
                 helpText = "Manage authorized USB/Wireless ADB and AES-256-GCM encrypted peer sessions with pairing code, fingerprint pinning, allowlist & audit log.",
                 action = AptioRowAction.OPEN_REMOTE_CONTROL
+            ),
+            AptioMenuItem(
+                id = "adv_adb_terminal",
+                label = "ADB Terminal [libadb.so]",
+                valueText = when (state.adbTerminal.connectionState) {
+                    com.example.data.model.AdbConnectionState.CONNECTED -> "[CONN]"
+                    com.example.data.model.AdbConnectionState.PAIRING -> "[PAIR]"
+                    com.example.data.model.AdbConnectionState.CONNECTING -> "[TRY]"
+                    com.example.data.model.AdbConnectionState.UNAUTHORIZED -> "[UNAUTH]"
+                    com.example.data.model.AdbConnectionState.ERROR -> "[ERR]"
+                    com.example.data.model.AdbConnectionState.DISCONNECTED -> "[NO ROOT]"
+                },
+                isSubmenu = true,
+                helpText = "Dedicated standalone ADB-only terminal (Wireless Debugging 127.0.0.1 pairing, adb connect, adb shell). Strictly excludes su/root.",
+                action = AptioRowAction.OPEN_ADB_TERMINAL
             )
         )
 
